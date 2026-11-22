@@ -5,18 +5,18 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { platform, hooks, detectLanguage } from './platform.js?v=20261120164532';
-import { AudioManager } from './audio.js?v=20261120164532';
+import { platform, hooks, detectLanguage } from './platform.js?v=20261122094309';
+import { AudioManager } from './audio.js?v=20261122094309';
 import {
   LINES, MAX_TIER, AURA_COLORS, tierInfo, enemyModel, unitStats, unitHeight,
   buyPrice, winCoins, START_COINS, buildLevel, bossStats, expected, sellValue,
   ELEMENTS, ARENAS, arenaIndex, arenaTwist, unitValue, coinUnits, enemyBudget, mercy,
   LINE_KEYS, MAGE_UNLOCK, TIER_TITLES, TIER_ACCESSORY, TIER_UNLOCK, tierCap, ENEMIES, BOSSES,
   ELEMENT_KEYS, HELL_FROM, FINAL_LEVEL, GUARD_MODEL, ETERNUS, FINAL_RATIO,
-} from './data.js?v=20261120164532';
-import { isProc, procFlying, procBig, buildCreature, PROC } from './creatures.js?v=20261120164532';
-import { icon, applyIcons } from './icons.js?v=20261120164532';
-import { THEMES, themeIndex, VOID_THEME, isProp, buildProp, ambientParticles, animatedUniforms, lavaMaterial, glowTexture } from './themes.js?v=20261120164532';
+} from './data.js?v=20261122094309';
+import { isProc, procFlying, procBig, buildCreature, PROC } from './creatures.js?v=20261122094309';
+import { icon, applyIcons } from './icons.js?v=20261122094309';
+import { THEMES, themeIndex, VOID_THEME, isProp, buildProp, ambientParticles, animatedUniforms, lavaMaterial, glowTexture } from './themes.js?v=20261122094309';
 
 // ============================================================ Helpers
 const $ = (id) => document.getElementById(id);
@@ -97,7 +97,8 @@ let slowMoTimer = 0;
 let shake = 0;
 let battleTime = 0;
 let currentLevel = null;
-let hintShown = false;
+let hintShownAt = 0; // level whose hint was dismissed (merge or fight)
+let hintsOff = false; // demo/trailer mode
 // Final boss mode (Playgama only for now): hell from level 100, Voidlord Eternus at 150
 const FINAL = !!platform.finalBoss;
 const isFinalLevel = (l) => FINAL && l === FINAL_LEVEL;
@@ -1006,9 +1007,14 @@ async function setupLevel() {
   state = 'prep';
   updateShopUI();
   setMusic();
+  // New players: the quick start comes first, before any button can be tapped
+  if (!save.guideSeen) { showBottom(false); await openGuide(QUICK_START); }
   showBottom(true);
   if (newArena || (save.level - 1) % 10 === 0) await arenaIntro();
-  if (!save.guideSeen) await openGuide();
+  if (save.level >= 6 && !(save.tips && save.tips.secrets)) {
+    save.tips = { ...(save.tips || {}), secrets: 1 }; persist();
+    await openGuide([4]);
+  }
   await maybeUnlocks();
   await maybeElementCard(L);
   if (L.boss) await bossIntro(boss);
@@ -1031,7 +1037,7 @@ const GUIDE = [
   },
   {
     title: 'BUILD YOUR ARMY',
-    art: () => `<div class="g-row">${thumbImg('Big_Orc', icon('sword') + ' BRAWLER', 'goes in FRONT')}${thumbImg('Flying_Dragon', icon('wing') + ' FLYER', 'stays BEHIND')}</div>`,
+    art: () => `<div class="g-row">${thumbImg(tierInfo('melee', 1).model, icon('sword') + ' BRAWLER', 'goes in FRONT')}${thumbImg(tierInfo('ranged', 1).model, icon('wing') + ' FLYER', 'stays BEHIND')}</div>`,
     text: '<b>Brawlers</b> hit up close: put them in front. <b>Flyers</b> shoot from far: keep them safe at the back. Drag monsters to move them.',
   },
   {
@@ -1056,17 +1062,20 @@ const GUIDE = [
     text: 'From level 15 the <b>ENEMY power</b> can be <b>???</b>. Trust your army!',
   },
 ];
-let guidePage = 0, guideDone = null;
+let guidePage = 0, guideDone = null, guidePages = GUIDE;
+// First launch: only the 2 pages needed to play level 1; the rest is taught when it matters
+const QUICK_START = [0, 1];
 function renderGuide() {
-  const g = GUIDE[guidePage];
+  const g = guidePages[guidePage];
   $('guideTitle').textContent = g.title;
   $('guideArt').innerHTML = g.art();
   $('guideText').innerHTML = g.text;
-  $('guideDots').innerHTML = GUIDE.map((_, i) => `<i class="${i === guidePage ? 'on' : ''}"></i>`).join('');
+  $('guideDots').innerHTML = guidePages.map((_, i) => `<i class="${i === guidePage ? 'on' : ''}"></i>`).join('');
   $('guideBack').style.visibility = guidePage ? 'visible' : 'hidden';
-  $('guideNext').textContent = guidePage === GUIDE.length - 1 ? "LET'S GO!" : 'NEXT';
+  $('guideNext').textContent = guidePage === guidePages.length - 1 ? (guidePages.length === 1 ? 'GOT IT!' : "LET'S GO!") : 'NEXT';
 }
-function openGuide() {
+function openGuide(pages = null) {
+  guidePages = pages ? pages.map((i) => GUIDE[i]) : GUIDE;
   guidePage = 0;
   renderGuide();
   showScreen('guide', true);
@@ -1165,12 +1174,18 @@ async function eternusIntro(boss) {
 
 function maybeHint() {
   const hint = $('hint');
-  if (save.level === 1 && !hintShown) {
+  const fresh = !hintsOff && hintShownAt !== save.level;
+  if (save.level === 1 && fresh) {
     hint.innerHTML = icon('hand') + ' Drag a monster onto the SAME monster to MERGE!';
     hint.classList.remove('hidden');
-  } else if (save.level === 2 && !hintShown) {
+  } else if (save.level === 2 && fresh) {
     hint.textContent = 'Buy more monsters, merge them, then tap FIGHT!';
     hint.classList.remove('hidden');
+  } else if (save.level === 3 && fresh && !(save.tips && save.tips.power)) {
+    // Fight smart: taught right before the fight where it starts to matter
+    hint.textContent = 'Check YOU vs ENEMY power at the top before you tap FIGHT!';
+    hint.classList.remove('hidden');
+    save.tips = { ...(save.tips || {}), power: 1 };
   } else hint.classList.add('hidden');
 }
 
@@ -1267,7 +1282,7 @@ async function merge(a, b) {
   shake = Math.max(shake, 0.15 + tier * 0.03);
   const u = await createUnit({ team: 'player', type, tier, row, col });
   popIn(u, 0.3);
-  hintShown = true;
+  hintShownAt = save.level;
   $('hint').classList.add('hidden');
   updatePower();
   updateShopUI();
@@ -1458,7 +1473,7 @@ function startBattle() {
   if (currentLevel && currentLevel.final) scaleFinalFoes();
   state = 'battle';
   battleTime = 0;
-  hintShown = true;
+  hintShownAt = save.level;
   $('hint').classList.add('hidden');
   showBottom(false);
   audio.play('fight', { volume: 0.9, vary: 0 });
@@ -1957,6 +1972,11 @@ async function endBattle(won) {
       'In his last phase he DEVOURS your strongest monster. Have more than one big hitter!',
       'Kill the Void Knights fast: they guard the King.',
     ]);
+    // First defeat ever: explain the comeback rule when it means the most
+    if (!(save.tips && save.tips.lose) && !(currentLevel && currentLevel.final)) {
+      save.tips = { ...(save.tips || {}), lose: 1 };
+      $('loseTip').textContent = 'You keep 30% of the coins, and this enemy gets a little weaker every time you try again!';
+    }
     pendingReward = coins;
     // One comeback offer per defeat: retry with a bonus monster
     $('bonusBtn').classList.toggle('hidden', !platform.hasRewarded);
@@ -2388,7 +2408,7 @@ async function doSignIn() {
 click('signInBtn', () => doSignIn());
 click('signInBtn2', () => { showScreen('settings', false); setPaused(false); doSignIn(); });
 click('guideBtn', async () => { showScreen('settings', false); await openGuide(); setPaused(false); });
-click('guideNext', () => { if (guidePage < GUIDE.length - 1) { guidePage++; renderGuide(); } else closeGuide(); });
+click('guideNext', () => { if (guidePage < guidePages.length - 1) { guidePage++; renderGuide(); } else closeGuide(); });
 click('guideBack', () => { if (guidePage > 0) { guidePage--; renderGuide(); } });
 click('guideSkip', () => closeGuide());
 click('elemOk', () => { showScreen('elemCard', false); if (elemCardDone) { const d = elemCardDone; elemCardDone = null; d(); } });
@@ -2426,7 +2446,7 @@ async function newGame() {
     board: [{ type: 'melee', tier: 1, row: 0, col: 2 }, { type: 'melee', tier: 1, row: 0, col: 1 }],
     discovered: { melee: 1, ranged: 0, mage: 0 }, levelsSinceAd: 0, freeUsedLevel: 0, foe: null, mageUnlocked: false, tierSeen: {},
   });
-  hintShown = false;
+  hintShownAt = 0;
   battleBoard = save.board.slice();
   await restoreArmy(save.board);
   persist();
@@ -2608,6 +2628,7 @@ async function boot() {
   // Monsters needed for the first screen
   const firstModels = new Set();
   for (const b of save.board) firstModels.add(tierInfo(b.type, b.tier).model);
+  if (!save.guideSeen) for (const m of ['Blob_PinkBlob', 'Blob_GreenBlob', tierInfo('melee', 1).model, tierInfo('ranged', 1).model]) firstModels.add(m); // quick-start pictures
   const L = currentArmy();
   for (const e of L.units) firstModels.add(e.model);
   if (L.boss) firstModels.add(L.boss.model);
@@ -2764,7 +2785,7 @@ if (platform.name === 'local') {
       save.level = level;
       save.discovered = { melee: 10, ranged: 10 };
       save.coins = opts.coins || 2400;
-      hintShown = true;
+      hintsOff = true;
       await Promise.all(board.map((b) => createUnit({ team: 'player', ...b })));
       battleBoard = board;
       if (!opts.deferLevel) await setupLevel();

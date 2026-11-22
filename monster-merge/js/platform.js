@@ -370,13 +370,13 @@ const playgama = {
     });
   },
   rewardedAd(id = 'reward') { return this.showAd('r', id); },
-  // Forced ads: at most one every 2.5 minutes and none in the first 2 minutes (kept here too, in case the
+  // Forced ads: at most one every 2.5 minutes and none in the first 3 minutes (kept here too, in case the
   // Bridge config is not applied). Rewarded ads are optional and not limited.
   bootAt: Date.now(),
   lastInterstitial: 0,
   async midgameAd() {
     const now = Date.now();
-    if (now - this.bootAt < 120000 || now - this.lastInterstitial < 150000) return;
+    if (now - this.bootAt < 180000 || now - this.lastInterstitial < 150000) return;
     this.lastInterstitial = now;
     await this.showAd('i', 'level_break');
   },
