@@ -77,6 +77,7 @@ const crazygames = {
   hasRewarded: true,
   adCapped: true, // the SDK limits midgame ads itself (max 1 every 3 minutes)
   noMidAfterReward: true, // CrazyGames rule: no midgame right after a rewarded ad
+  finalBoss: true, // hell mode from level 100 and Voidlord Eternus at level 150 (same as Playgama)
   sdk: null,
   playing: false,
   async init() {
@@ -87,6 +88,17 @@ const crazygames = {
       this.sdk = SDK;
       this.sdk.game.loadingStart();
     } catch (e) { console.warn('CrazyGames SDK init failed', e); this.sdk = null; }
+    if (!this.sdk) return;
+    // CrazyGames mute setting (required): it takes priority over the game's own sound buttons
+    try {
+      this.muted = !!(this.sdk.game.settings && this.sdk.game.settings.muteAudio);
+      this.sdk.game.addSettingsChangeListener((st) => {
+        this.muted = !!(st && st.muteAudio);
+        hooks.onAudioChange(!this.muted);
+      });
+    } catch {}
+    // Ad blocker: hide the reward-ad buttons instead of leaving buttons that do nothing (CrazyGames rule)
+    try { if (await withTimeout(this.sdk.ad.hasAdblock(), 3000, false)) this.hasRewarded = false; } catch {}
   },
   firstFrameReady() {},
   gameReady() { try { this.sdk && this.sdk.game.loadingStop(); } catch {} },
@@ -129,7 +141,8 @@ const crazygames = {
   rewardedAd() { return this.requestAd('rewarded'); },
   midgameAd() { return this.requestAd('midgame'); },
   sendScore() {},
-  isAudioEnabled() { return true; },
+  muted: false,
+  isAudioEnabled() { return !this.muted; },
 };
 
 // ---------------------------------------------------------------- YouTube Playables (via Mediacube)

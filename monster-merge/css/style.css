@@ -473,3 +473,22 @@ i[data-ico] { font-style: normal; display: inline-flex; }
   #book .book-tabs .btn, #book .book-tabs button { padding: 5px 12px; font-size: 13px; }
   #bookProgress { margin: 0; font-size: 13px; }
 }
+
+/* ---------- UI update (Nov 2026) ---------- */
+/* Level title on a dark pill so it reads over any tower or sky */
+.level-title { display: inline-block; padding: 1px 14px 2px; border-radius: 14px; background: rgba(40, 20, 80, .45); border: 3px solid #fff; }
+/* Who is stronger: a tug-of-war meter under YOU vs ENEMY */
+.power-meter { position: absolute; left: 6px; right: 6px; top: calc(100% + 6px); height: 12px; border-radius: 8px; border: 3px solid #fff; overflow: hidden;
+  background: linear-gradient(#ff8a8a, #e0344a); box-shadow: 0 2px 0 rgba(0,0,0,.2); }
+.power-meter i { display: block; height: 100%; width: 50%; background: linear-gradient(#6ccbff, #2a86e8); border-right: 3px solid #fff; transition: width .45s ease; }
+.power.ahead .power-side.you { box-shadow: 0 0 0 3px #ffe066, 0 0 14px #ffe066; }
+.power:not(.ahead):not(.mystery) .power-side.foe { box-shadow: 0 0 0 3px #ffe066, 0 0 14px #ffe066; }
+.power.mystery .power-meter { background: repeating-linear-gradient(45deg, #9a5aff 0 8px, #6a3ad0 8px 16px); }
+/* Free Monster: a compact button beside the Mage button, off the board */
+html:not(.short-land) .free-btn { top: auto; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 120px); max-width: none;
+  flex-direction: row; gap: 5px; padding: 5px 8px; font-size: 10px; text-align: center; border-radius: 14px; }
+.free-btn .free-txt .ad-tag { display: block; width: max-content; margin: 2px auto 0 !important; font-size: 10px; padding: 1px 6px; }
+.free-btn .free-ico { font-size: 22px; line-height: 1; }
+.free-btn .free-txt { line-height: 1.05; }
+.free-btn .ad-tag { margin: 0 !important; font-size: 11px; }
+.short-land .free-btn { flex-direction: column; text-align: center; }

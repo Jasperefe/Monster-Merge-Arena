@@ -5,17 +5,18 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { platform, hooks, detectLanguage } from './platform.js?v=20261118084653';
-import { AudioManager } from './audio.js?v=20261118084653';
+import { platform, hooks, detectLanguage } from './platform.js?v=20261126120000';
+import { AudioManager } from './audio.js?v=20261126120000';
 import {
   LINES, MAX_TIER, AURA_COLORS, tierInfo, enemyModel, unitStats, unitHeight,
   buyPrice, winCoins, START_COINS, buildLevel, bossStats, expected, sellValue,
   ELEMENTS, ARENAS, arenaIndex, arenaTwist, unitValue, coinUnits, enemyBudget, mercy,
   LINE_KEYS, MAGE_UNLOCK, TIER_TITLES, TIER_ACCESSORY, TIER_UNLOCK, tierCap, ENEMIES, BOSSES,
-} from './data.js?v=20261118084653';
-import { isProc, procFlying, procBig, buildCreature, PROC } from './creatures.js?v=20261118084653';
-import { icon, applyIcons } from './icons.js?v=20261118084653';
-import { THEMES, themeIndex, isProp, buildProp, ambientParticles, animatedUniforms, lavaMaterial, glowTexture } from './themes.js?v=20261118084653';
+  ELEMENT_KEYS, HELL_FROM, FINAL_LEVEL, GUARD_MODEL, ETERNUS, FINAL_RATIO,
+} from './data.js?v=20261126120000';
+import { isProc, procFlying, procBig, buildCreature, PROC } from './creatures.js?v=20261126120000';
+import { icon, applyIcons } from './icons.js?v=20261126120000';
+import { THEMES, themeIndex, VOID_THEME, isProp, buildProp, ambientParticles, animatedUniforms, lavaMaterial, glowTexture } from './themes.js?v=20261126120000';
 
 // ============================================================ Helpers
 const $ = (id) => document.getElementById(id);
@@ -55,18 +56,22 @@ function updateTweens(dt) {
 const wait = (s) => new Promise((r) => tween(s, () => {}, r));
 
 // ============================================================ Board layout
-const TILE = 2;
+// Arena scale: the whole board is 20% bigger than before (wider squares, bigger gap
+// between the armies) while monsters keep their size, so battles feel less crowded
+const K = 1.2;
+const TILE = 2 * K;
 const COLS = 5;
 const ROWS = 3;
-// Player rows at z = 3, 5, 7 (row 0 is the front). Enemy rows at z = -3, -5, -7.
+const ENEMY_ROWS = 3;
+// Player rows at z = 3, 5, 7 (row 0 is the front). Enemy rows at z = -3, -5, -7. (All times K.)
 function cellPos(team, row, col) {
   const x = (col - 2) * TILE;
-  const z = team === 'player' ? 3 + row * TILE : -3 - row * TILE;
+  const z = team === 'player' ? 3 * K + row * TILE : -3 * K - row * TILE;
   return new THREE.Vector3(x, 0, z);
 }
 function posToCell(p) {
   const col = Math.round(p.x / TILE + 2);
-  const row = Math.round((p.z - 3) / TILE);
+  const row = Math.round((p.z - 3 * K) / TILE);
   if (col < 0 || col >= COLS || row < 0 || row >= ROWS) return null;
   return { row, col };
 }
@@ -84,16 +89,25 @@ const save = {
   sfx: true, music: true, lastDaily: '', streak: 0, levelsSinceAd: 0, freeUsedLevel: 0,
   foe: null, // { level, budget, losses } the enemy army stays the same on retries
   guideSeen: false, elemSeen: {},
+  hellSeen: false, legend: false, // final boss mode (Playgama)
 };
 let state = 'loading'; // loading | prep | battle | result | chest
-let paused = false;
+let paused = false; // Settings menu open
+let sysPaused = false; // paused by the platform (Playgama/YouTube pause events)
+let adSince = 0;
 let adActive = false;
 let timeScale = 1;
 let slowMoTimer = 0;
 let shake = 0;
 let battleTime = 0;
+let stallLow = Infinity, stallAt = 0; // stuck-battle check: lowest enemy health so far, and when it last went down
 let currentLevel = null;
-let hintShown = false;
+let hintShownAt = 0; // level whose hint was dismissed (merge or fight)
+let hintsOff = false; // demo/trailer mode
+// Final boss mode (Playgama only for now): hell from level 100, Voidlord Eternus at 150
+const FINAL = !!platform.finalBoss;
+const isFinalLevel = (l) => FINAL && l === FINAL_LEVEL;
+const tIdx = (l) => (isFinalLevel(l) ? VOID_THEME : themeIndex(l));
 
 // ============================================================ Renderer
 const canvas = $('game');
@@ -167,7 +181,7 @@ function resize() {
   camera.updateProjectionMatrix();
   const dir = new THREE.Vector3(0, 0.82, 0.57).normalize();
   const corners = [];
-  for (const x of [-5.2, 5.2]) for (const z of [-8, 8]) for (const y of [0, 2]) corners.push(new THREE.Vector3(x, y, z));
+  for (const x of [-5.2 * K, 5.2 * K]) for (const z of [-8 * K, 8 * K]) for (const y of [0, 2]) corners.push(new THREE.Vector3(x, y, z));
   // Short landscape phones: buttons move to the sides, so the board gets the middle
   const shortLand = h < 520 && w > h * 1.3;
   document.documentElement.classList.toggle('short-land', shortLand);
@@ -210,10 +224,9 @@ function loadModel(path) {
   const p = source.then((g) => {
     g.scene.traverse((o) => {
       if (o.isMesh) {
-        o.castShadow = true;
-        o.receiveShadow = true;
+        if (!o.userData.keepShadow) { o.castShadow = true; o.receiveShadow = true; }
         if (o.material) {
-          o.material.side = THREE.FrontSide;
+          if (!o.material.userData.keepSide) o.material.side = THREE.FrontSide;
           // Color-palette atlases must not be mip-mapped, or neighboring swatches bleed together
           const map = o.material.map;
           if (map && path.includes('/monsters/')) {
@@ -241,7 +254,11 @@ const envPath = (name) => `assets/models/env/${name}.glb`;
 
 async function envObject(name, height, opts = {}) {
   const t = await loadModel(envPath(name));
-  const obj = t.scene.clone(true);
+  // Models with a skeleton (only the chests) need a skeleton-aware copy, or they stay tied to the original's bones
+  let skinned = false;
+  t.scene.traverse((o) => { if (o.isSkinnedMesh) skinned = true; });
+  const obj = skinned ? cloneSkinned(t.scene) : t.scene.clone(true);
+  if (skinned) obj.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
   const s = height / t.size.y;
   const g = new THREE.Group();
   obj.scale.setScalar(s);
@@ -274,8 +291,9 @@ async function buildArena() {
   const s = TILE / cube.size.x;
   const addCube = (x, z, alt, y = -1, receiveOnly = false) => {
     const o = cube.scene.clone(true);
-    o.scale.setScalar(s);
-    o.position.set(x - cube.center.x * s, y - cube.center.y * s, z - cube.center.z * s);
+    const sy = s / K; // wider tiles, same height, so the floor top stays at y = 0
+    o.scale.set(s, sy, s);
+    o.position.set(x - cube.center.x * s, y - cube.center.y * sy, z - cube.center.z * s);
     o.traverse((m) => {
       if (m.isMesh) {
         m.material = (alt ? tintB : tintA).get(m.material) || m.material;
@@ -288,17 +306,17 @@ async function buildArena() {
   // Main field 7 x 10 tiles (board + one ring)
   for (let cx = -3; cx <= 3; cx++) {
     for (let cz = -5; cz <= 4; cz++) {
-      const x = cx * TILE, z = cz * TILE + 1;
+      const x = cx * TILE, z = cz * TILE + K;
       addCube(x, z, (cx + cz) % 2 !== 0, -1, true);
     }
   }
   // Second layer below, slightly smaller, for thickness
-  for (let cx = -2; cx <= 2; cx++) for (let cz = -4; cz <= 3; cz++) addCube(cx * TILE, cz * TILE + 1, false, -3, true);
+  for (let cx = -2; cx <= 2; cx++) for (let cz = -4; cz <= 3; cz++) addCube(cx * TILE, cz * TILE + K, false, -3, true);
 
   // Floating rock underneath
   const rockT = await loadModel(envPath('pf_RockPlatforms_Large'));
   const rock = rockT.scene.clone(true);
-  const rs = 2.3;
+  const rs = 2.3 * K;
   rock.scale.set(rs, rs * 1.4, rs * 2.0);
   rock.rotation.x = Math.PI;
   rock.position.set(-rockT.center.x * rs, -3.6, -rockT.center.z * rs * 2.0 + 0.5);
@@ -308,7 +326,7 @@ async function buildArena() {
   const markerGeo = new THREE.PlaneGeometry(TILE * 0.88, TILE * 0.88);
   markerGeo.rotateX(-Math.PI / 2);
   for (const team of ['player', 'enemy']) {
-    for (let row = 0; row < ROWS; row++) {
+    for (let row = 0; row < (team === 'player' ? ROWS : ENEMY_ROWS); row++) {
       for (let col = 0; col < COLS; col++) {
         const mat = new THREE.MeshBasicMaterial({
           color: team === 'player' ? 0x4fb8ff : 0xff6b6b, transparent: true, opacity: team === 'player' ? 0.22 : 0.16,
@@ -334,7 +352,7 @@ async function buildArena() {
   const tower = await envObject('pf_Tower', 9);
   tower.position.y = 0.2;
   castleIsland.add(tower);
-  castleIsland.position.set(0, -2, -22);
+  castleIsland.position.set(0, -2, -22 * K);
   envRoot.add(castleIsland);
 
   // Distant floating islands with trees
@@ -417,6 +435,8 @@ async function buildDecor(theme) {
   floatProps.length = 0;
   await Promise.all(theme.decor.map(async ([name, h, x, z, rot, noShadow]) => {
     const o = isProp(name) ? buildProp(name, h) : await envObject(name, h, { noShadow: !!noShadow });
+    if (THEMES[themeNow] !== theme) return; // the arena changed while this was loading
+    x *= K; z *= K; // decor moves out with the bigger arena
     o.position.x = x; o.position.z = z;
     o.rotation.y = rot === undefined ? rand(0, TAU) : rot;
     if (o.userData.float) { o.position.y = rand(3, 8); floatProps.push({ obj: o, base: o.position.y, bob: rand(0, TAU) }); }
@@ -442,8 +462,9 @@ async function applyTheme(i) {
   if (th.moon) moon.children[1].material.color.setHex(th.moon);
   lavaSea.visible = !!th.lavaSea;
   for (const m of cloudMats) m.color.setHex(th.cloud);
+  recolor(arena, th); recolor(envRoot, th);
   await buildDecor(th);
-  recolor(arena, th); recolor(envRoot, th); recolor(decorGroup, th);
+  if (themeNow === i) recolor(decorGroup, th);
 }
 
 // Soft rounded-square texture for cell markers
@@ -743,7 +764,7 @@ class Unit {
   async init() {
     const t = await loadModel(monsterPath(this.model));
     const obj = cloneSkinned(t.scene);
-    const height = Math.min(4.2, this.height * (this.model.startsWith('Big_') || procBig(this.model) ? 1.3 : 1));
+    const height = Math.min(this.final ? 5.6 : this.isBoss ? 4.2 : 3.7, this.height * (this.model.startsWith('Big_') || procBig(this.model) ? 1.3 : 1));
     this.height = height;
     const s = height / Math.max(t.size.y, t.size.x * 0.72);
     obj.scale.setScalar(s);
@@ -780,9 +801,10 @@ class Unit {
     }
     // Element ring on the ground
     if (elem) {
-      this.elemRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: elem.clone().multiplyScalar(1.6), transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending }));
+      // Smaller, softer ring in the element's own colour (was a big bright additive ring that turned white on snow)
+      this.elemRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: elem.clone(), transparent: true, opacity: 0.6, depthWrite: false }));
       this.elemRing.position.y = 0.05;
-      this.elemRing.scale.setScalar(this.radius * 2.1 + 0.3);
+      this.elemRing.scale.setScalar(this.radius * 1.3 + 0.25);
       this.elemRing.renderOrder = 3;
       this.group.add(this.elemRing);
       this.elemColor = elem.clone().multiplyScalar(1.8);
@@ -810,7 +832,7 @@ class Unit {
     // HP bar (shown in battle)
     this.hpBar = new THREE.Group();
     const bg = new THREE.Mesh(hpGeo, new THREE.MeshBasicMaterial({ color: 0x1a1030, depthTest: false, transparent: true, opacity: 0.8 }));
-    this.hpFill = new THREE.Mesh(hpGeo, new THREE.MeshBasicMaterial({ color: this.team === 'player' ? 0x5fe03a : 0xff4848, depthTest: false }));
+    this.hpFill = new THREE.Mesh(hpGeo, new THREE.MeshBasicMaterial({ color: this.team === 'player' ? 0x5fe03a : 0xff4848, depthTest: false, transparent: true, opacity: 1 })); // transparent too, so it draws after the dark background
     bg.scale.set(this.isBoss ? 2.4 : 1.05, this.isBoss ? 1.6 : 1, 1);
     this.hpFill.scale.copy(bg.scale).multiply(new THREE.Vector3(0.94, 0.7, 1));
     this.hpFill.position.z = 0.001;
@@ -876,11 +898,12 @@ async function createUnit(opts) {
     case 'fire': powerMul = 1.22; break;
     case 'poison': powerMul = 1.2; break;
   }
-  const height = opts.isBoss ? 4.4 : unitHeight(opts.type, opts.tier);
+  if (opts.final) { stats.splash = 3.4; stats.range = 3.0; }
+  const height = opts.isBoss ? (opts.final ? 4.3 : 4.4) : unitHeight(opts.type, opts.tier);
   const u = new Unit({ ...opts, model, aura, flying, stats, height, maxHp: stats.hp, hp: stats.hp, powerMul, dots: [], slow: 0 });
   await u.init();
   u.home = cellPos(u.team, u.row, u.col);
-  if (u.isBoss) u.home = new THREE.Vector3(0, 0, -4);
+  if (u.isBoss) u.home = new THREE.Vector3(0, 0, u.final ? -5.4 : -4);
   u.group.position.copy(u.home);
   u.group.rotation.y = isPlayer && state === 'battle' ? Math.PI : 0;
   scene.add(u.group);
@@ -892,7 +915,10 @@ function removeUnit(u) {
   scene.remove(u.group);
   const i = units.indexOf(u);
   if (i >= 0) units.splice(i, 1);
-  u.mixer && u.mixer.stopAllAction();
+  if (u.mixer) { u.mixer.stopAllAction(); u.mixer.uncacheRoot(u.mixer.getRoot()); }
+  // Free the per-unit materials (geometry and textures are shared with the template)
+  for (const m of u.mats || []) m.dispose();
+  for (const o of [u.hpBar, u.auraRing, u.elemRing, u.badge]) if (o) o.traverse((c) => { if (c.material) c.material.dispose(); });
 }
 
 const playerUnits = () => units.filter((u) => u.team === 'player');
@@ -927,10 +953,15 @@ function armyPower(list) {
   return Math.round(Math.sqrt(hp * dps) / 4);
 }
 function updatePower() {
-  $('powerYou').textContent = formatNum(armyPower(playerUnits()));
+  const you = armyPower(playerUnits()), foe = armyPower(enemyUnits());
+  $('powerYou').textContent = formatNum(you);
   const hide = currentLevel && currentLevel.hidePower && state !== 'battle' && state !== 'result';
-  $('powerFoe').textContent = hide ? '???' : formatNum(armyPower(enemyUnits()));
+  $('powerFoe').textContent = hide ? '???' : formatNum(foe);
   $('powerBar').classList.toggle('mystery', !!hide);
+  // Tug-of-war meter: blue share = your power, red = enemy (half and half when the enemy is hidden)
+  const share = hide || you + foe <= 0 ? 0.5 : you / (you + foe);
+  $('powerMeter').style.width = (Math.max(0.04, Math.min(0.96, share)) * 100).toFixed(1) + '%';
+  $('powerBar').classList.toggle('ahead', !hide && you >= foe);
 }
 function formatNum(n) {
   if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
@@ -957,12 +988,15 @@ function preloadPlayerTiers() {
 function foeBudget() {
   if (!save.foe || save.foe.level !== save.level) {
     const army = save.board.reduce((n, b) => n + unitValue(b.tier), 0);
-    save.foe = { level: save.level, budget: enemyBudget(save.level, army, coinUnits(save.coins, save.buys)), losses: 0 };
+    save.foe = { level: save.level, budget: enemyBudget(save.level, army, coinUnits(save.coins, save.buys), FINAL), losses: 0 };
   }
-  return Math.max(2, Math.round(save.foe.budget * mercy(save.foe.losses)));
+  return Math.max(2, Math.round(save.foe.budget * mercy(save.foe.losses, save.level, FINAL)));
 }
-function currentArmy() { return buildLevel(save.level, foeBudget()); }
+function currentArmy() { return buildLevel(save.level, foeBudget(), { final: FINAL }); }
+// Models the final fight summons mid-battle are loaded up front
+function preloadFinal() { for (const m of ['P_Slime_Shadow', 'P_Bat_Eye']) loadModel(monsterPath(m)); }
 
+const bossOpts = (b) => ({ team: 'enemy', type: 'melee', tier: 1, row: 1, col: 2, isBoss: true, model: b.model, flying: b.flying, budget: b.budget, element: b.element, final: !!b.final });
 async function setupLevel() {
   state = 'loading-level';
   // Clear enemies
@@ -971,7 +1005,7 @@ async function setupLevel() {
   const L = currentArmy();
   currentLevel = L;
   // New arena every 10 levels
-  const ti = themeIndex(save.level);
+  const ti = tIdx(save.level);
   const newArena = ti !== themeNow;
   if (newArena) {
     const fl = $('flash');
@@ -979,9 +1013,10 @@ async function setupLevel() {
     await new Promise((r) => setTimeout(r, 180));
     await applyTheme(ti);
   }
-  const jobs = L.units.map((e) => createUnit({ team: 'enemy', type: e.type, tier: e.tier, row: e.row, col: e.col, seed: e.seed, model: e.model, element: e.element, hidden: e.hidden }));
+  if (L.final) preloadFinal();
+  const jobs = L.units.map((e) => createUnit({ team: 'enemy', ...e }));
   let boss = null;
-  if (L.boss) jobs.push(createUnit({ team: 'enemy', type: 'melee', tier: 1, row: 1, col: 2, isBoss: true, model: L.boss.model, flying: L.boss.flying, budget: L.boss.budget, element: L.boss.element }).then((b) => { boss = b; b.bossName = L.boss.name; }));
+  if (L.boss) jobs.push(createUnit(bossOpts(L.boss)).then((b) => { boss = b; b.bossName = L.boss.name; }));
   const created = await Promise.all(jobs);
   for (const u of created) { if (u && !u.isBoss) popIn(u, 0.01); }
   updateLevelUI();
@@ -989,9 +1024,14 @@ async function setupLevel() {
   state = 'prep';
   updateShopUI();
   setMusic();
+  // New players: the quick start comes first, before any button can be tapped
+  if (!save.guideSeen) { showBottom(false); await openGuide(QUICK_START); }
   showBottom(true);
   if (newArena || (save.level - 1) % 10 === 0) await arenaIntro();
-  if (!save.guideSeen) await openGuide();
+  if (save.level >= 6 && !(save.tips && save.tips.secrets)) {
+    save.tips = { ...(save.tips || {}), secrets: 1 }; persist();
+    await openGuide([4]);
+  }
   await maybeUnlocks();
   await maybeElementCard(L);
   if (L.boss) await bossIntro(boss);
@@ -1014,7 +1054,7 @@ const GUIDE = [
   },
   {
     title: 'BUILD YOUR ARMY',
-    art: () => `<div class="g-row">${thumbImg('Big_Orc', icon('sword') + ' BRAWLER', 'goes in FRONT')}${thumbImg('Flying_Dragon', icon('wing') + ' FLYER', 'stays BEHIND')}</div>`,
+    art: () => `<div class="g-row">${thumbImg(tierInfo('melee', 1).model, icon('sword') + ' BRAWLER', 'goes in FRONT')}${thumbImg(tierInfo('ranged', 1).model, icon('wing') + ' FLYER', 'stays BEHIND')}</div>`,
     text: '<b>Brawlers</b> hit up close: put them in front. <b>Flyers</b> shoot from far: keep them safe at the back. Drag monsters to move them.',
   },
   {
@@ -1039,17 +1079,20 @@ const GUIDE = [
     text: 'From level 15 the <b>ENEMY power</b> can be <b>???</b>. Trust your army!',
   },
 ];
-let guidePage = 0, guideDone = null;
+let guidePage = 0, guideDone = null, guidePages = GUIDE;
+// First launch: only the 2 pages needed to play level 1; the rest is taught when it matters
+const QUICK_START = [0, 1];
 function renderGuide() {
-  const g = GUIDE[guidePage];
+  const g = guidePages[guidePage];
   $('guideTitle').textContent = g.title;
   $('guideArt').innerHTML = g.art();
   $('guideText').innerHTML = g.text;
-  $('guideDots').innerHTML = GUIDE.map((_, i) => `<i class="${i === guidePage ? 'on' : ''}"></i>`).join('');
+  $('guideDots').innerHTML = guidePages.map((_, i) => `<i class="${i === guidePage ? 'on' : ''}"></i>`).join('');
   $('guideBack').style.visibility = guidePage ? 'visible' : 'hidden';
-  $('guideNext').textContent = guidePage === GUIDE.length - 1 ? "LET'S GO!" : 'NEXT';
+  $('guideNext').textContent = guidePage === guidePages.length - 1 ? (guidePages.length === 1 ? 'GOT IT!' : "LET'S GO!") : 'NEXT';
 }
-function openGuide() {
+function openGuide(pages = null) {
+  guidePages = pages ? pages.map((i) => GUIDE[i]) : GUIDE;
   guidePage = 0;
   renderGuide();
   showScreen('guide', true);
@@ -1089,10 +1132,12 @@ let elemCardDone = null;
 
 // Big title card for a new arena, with its twist
 async function arenaIntro() {
-  const th = THEMES[themeIndex(save.level)];
+  const th = THEMES[tIdx(save.level)];
   const el = $('arenaIntro');
   $('arenaName').textContent = th.name;
-  $('arenaTwist').textContent = save.level <= 3 ? 'Every fight is tough. Merge smart to survive!' : arenaTwist(save.level);
+  el.querySelector('small').textContent = isFinalLevel(save.level) ? 'FINAL BATTLE' : 'NEW ARENA';
+  $('arenaTwist').textContent = isFinalLevel(save.level) ? 'The Last Monarch and his Royal Guard await. No mercy. No skips.'
+    : save.level <= 3 ? 'Every fight is tough. Merge smart to survive!' : arenaTwist(save.level);
   el.classList.remove('hidden');
   el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
   audio.play('bell', { volume: 0.7, vary: 0 });
@@ -1105,8 +1150,9 @@ async function arenaIntro() {
 }
 
 async function bossIntro(boss) {
+  if (boss.final) return eternusIntro(boss);
   audio.play('bell', { volume: 0.9, vary: 0 });
-  camZoom = { pos: new THREE.Vector3(0, 6, 4), look: new THREE.Vector3(0, 2, -4), k: 0 };
+  camZoom = { pos: new THREE.Vector3(0, 7, 1.2), look: new THREE.Vector3(0, 2, -4), k: 0 };
   tween(0.6, (k) => { if (camZoom) camZoom.k = easeOutCubic(k); });
   boss.group.scale.setScalar(0.2);
   tween(0.6, (k) => boss.group.scale.setScalar(lerp(0.2, 1, easeOutBack(k))));
@@ -1120,25 +1166,55 @@ async function bossIntro(boss) {
   setTimeout(() => el.classList.add('hidden'), 700);
 }
 
+async function eternusIntro(boss) {
+  audio.play('slam', { volume: 1, vary: 0 });
+  audio.play('bell', { volume: 0.9, vary: 0, rate: 0.7 });
+  camZoom = { pos: new THREE.Vector3(0, 9, 4.5), look: new THREE.Vector3(0, 3.2, -5.4), k: 0 }; // above both armies, so big monsters never block it
+  tween(1.0, (k) => { if (camZoom) camZoom.k = easeOutCubic(k); });
+  const y0 = -5;
+  boss.group.position.y = y0;
+  tween(1.6, (k) => { boss.group.position.y = y0 * (1 - easeOutCubic(k)); }, () => { boss.group.position.y = 0; });
+  shake = 1.2;
+  for (let i = 0; i < 4; i++) setTimeout(() => { groundRing(boss.group.position, C.purple, 4 + i * 1.5, 0.6); smoke(boss.group.position, 10, C.shadow, 2); }, i * 300);
+  await wait(1.4);
+  if (boss.actions.win) boss.play('win', 0.2);
+  const el = $('bossName');
+  el.innerHTML = '<small>FINAL BOSS</small>VOIDLORD ETERNUS';
+  el.classList.add('final');
+  el.classList.remove('hidden');
+  el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
+  await wait(2.6);
+  boss.play('idle', 0.3);
+  tween(0.8, (k) => { if (camZoom) camZoom.k = 1 - easeOutCubic(k); }, () => { camZoom = null; });
+  setTimeout(() => { el.classList.add('hidden'); el.classList.remove('final'); el.textContent = ''; }, 900);
+}
+
 function maybeHint() {
   const hint = $('hint');
-  if (save.level === 1 && !hintShown) {
+  const fresh = !hintsOff && hintShownAt !== save.level;
+  if (save.level === 1 && fresh) {
     hint.innerHTML = icon('hand') + ' Drag a monster onto the SAME monster to MERGE!';
     hint.classList.remove('hidden');
-  } else if (save.level === 2 && !hintShown) {
+  } else if (save.level === 2 && fresh) {
     hint.textContent = 'Buy more monsters, merge them, then tap FIGHT!';
     hint.classList.remove('hidden');
+  } else if (save.level === 3 && fresh && !(save.tips && save.tips.power)) {
+    // Fight smart: taught right before the fight where it starts to matter
+    hint.textContent = 'Check YOU vs ENEMY power at the top before you tap FIGHT!';
+    hint.classList.remove('hidden');
+    save.tips = { ...(save.tips || {}), power: 1 };
   } else hint.classList.add('hidden');
 }
 
 function updateLevelUI() {
   $('levelNum').textContent = save.level;
+  $('legendTag').classList.toggle('hidden', !save.legend);
   const road = $('road');
   road.innerHTML = '';
   const start = Math.floor((save.level - 1) / 10) * 10 + 1;
   for (let l = start; l < start + 10; l++) {
     const i = document.createElement('i');
-    if (l % 10 === 0) { i.className = 'boss'; i.innerHTML = icon('skull'); }
+    if (l % 10 === 0) { i.className = isFinalLevel(l) ? 'boss final' : 'boss'; i.innerHTML = icon('skull'); }
     else if (l % 5 === 0) i.className = 'chest';
     if (l < save.level) i.classList.add('done');
     if (l === save.level) i.classList.add('now');
@@ -1223,7 +1299,7 @@ async function merge(a, b) {
   shake = Math.max(shake, 0.15 + tier * 0.03);
   const u = await createUnit({ team: 'player', type, tier, row, col });
   popIn(u, 0.3);
-  hintShown = true;
+  hintShownAt = save.level;
   $('hint').classList.add('hidden');
   updatePower();
   updateShopUI();
@@ -1262,24 +1338,48 @@ function groundPoint(e, out) {
   raycaster.setFromCamera(ndc, camera);
   return raycaster.ray.intersectPlane(groundPlane, out);
 }
+// Exact check: the nearest monster whose real body (or level badge) is under the finger
+function bodyUnderFinger(list) {
+  let best = null, bestD = Infinity;
+  for (const u of list) {
+    const skip = [u.hpBar, u.auraRing, u.elemRing, u.shieldMesh];
+    const parts = [];
+    const walk = (o) => {
+      if (!o.visible || skip.includes(o)) return;
+      if (o.isMesh || o.isSprite) parts.push(o);
+      for (const c of o.children) walk(c);
+    };
+    walk(u.group);
+    // Animated monsters: refresh their bounds to the current pose so the exact test is fair
+    for (const m of parts) if (m.isSkinnedMesh) { m.computeBoundingBox(); m.computeBoundingSphere(); }
+    const hit = raycaster.intersectObjects(parts, false)[0];
+    if (hit && hit.distance < bestD) { bestD = hit.distance; best = u; }
+  }
+  return best;
+}
 function pickUnit(e) {
   ndc.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
-  // Ray against each player unit's bounding sphere, then fall back to the cell under the finger
+  // Old method: ray against each player unit's bounding sphere (closest to the camera wins)
   let best = null, bestD = Infinity;
+  const near = [];
   for (const u of playerUnits()) {
     if (!u.alive) continue;
     tmp.copy(u.group.position).setY(u.height * 0.5 + (u.flying ? 0.6 : 0));
     const d = raycaster.ray.distanceSqToPoint(tmp);
     const r = Math.max(0.9, u.height * 0.55);
+    if (d < r * r * 2.6) near.push(u);
     if (d < r * r) {
       const dc = raycaster.ray.origin.distanceTo(tmp);
       if (dc < bestD) { bestD = dc; best = u; }
     }
   }
-  if (best) return best;
-  if (groundPoint(e, tmp)) { const c = posToCell(tmp); if (c) return unitAt('player', c.row, c.col); }
-  return null;
+  // 1) the monster whose body is under the finger, 2) the monster on the tile under the finger, 3) the old method
+  let body = null;
+  try { body = near.length ? bodyUnderFinger(near) : null; } catch (err) { body = null; }
+  if (body) return body;
+  if (groundPoint(e, tmp)) { const c = posToCell(tmp); const u = c && unitAt('player', c.row, c.col); if (u) return u; }
+  return best;
 }
 function setHighlight(cell, ok) {
   for (const m of cellMarkers.player) {
@@ -1314,7 +1414,7 @@ canvas.addEventListener('pointermove', (e) => {
   if (!groundPoint(e, tmp)) return;
   const u = drag.unit;
   tmp.z += 0.6; // keep the monster visible above the finger
-  u.group.position.set(clamp(tmp.x, -6, 6), 1.1, clamp(tmp.z, -1, 9.5));
+  u.group.position.set(clamp(tmp.x, -6 * K, 6 * K), 1.1, clamp(tmp.z, -1, 9.5 * K));
   drag.moved = true;
   const c = posToCell(u.group.position);
   const other = c && unitAt('player', c.row, c.col);
@@ -1390,16 +1490,34 @@ function sellUnit(u) {
   flyCoins(p.clone().setY(1), Math.min(8, 2 + u.tier));
   floatText(p.clone().setY(2), '+' + formatNum(value), 'crit');
   save.coins += value;
+  // Selling brings the shop price back down: a level-N monster counts as 2^(N-1) fewer buys
+  save.buys[u.type] = Math.max(0, (save.buys[u.type] || 0) - Math.pow(2, u.tier - 1));
   setTimeout(() => { updateShopUI(); updatePower(); persist(); }, 300);
 }
 
 // ============================================================ Battle
+// Final boss: scale Eternus and his guard to your army's power when the fight starts
+function scaleFinalFoes() {
+  const foes = enemyUnits();
+  const mine = armyPower(playerUnits()), theirs = armyPower(foes);
+  if (!mine || !theirs) return;
+  const want = mine * (globalThis.__finalR ?? FINAL_RATIO) * mercy(save.foe ? save.foe.losses : 0, FINAL_LEVEL, true);
+  const f = want / theirs;
+  for (const u of foes) {
+    u.stats = { ...u.stats, hp: Math.max(1, Math.round(u.stats.hp * f)), dmg: Math.max(1, Math.round(u.stats.dmg * f)) };
+    u.maxHp = u.stats.hp; u.hp = u.maxHp;
+  }
+  finalScale = f;
+}
+let finalScale = 1;
 function startBattle() {
   if (state !== 'prep') return;
   if (!playerUnits().length) { showBanner('BUY A MONSTER!', 'red'); return; }
+  if (currentLevel && currentLevel.final) scaleFinalFoes();
   state = 'battle';
   battleTime = 0;
-  hintShown = true;
+  stallLow = Infinity; stallAt = 0;
+  hintShownAt = save.level;
   $('hint').classList.add('hidden');
   showBottom(false);
   audio.play('fight', { volume: 0.9, vary: 0 });
@@ -1432,6 +1550,8 @@ function dealDamage(attacker, target, base, isSplash = false) {
   const crit = !isSplash && Math.random() < 0.12;
   let dmg = Math.round(base * (crit ? 2 : 1) * rand(0.9, 1.1));
   if (target.element === 'ice') dmg = Math.round(dmg * 0.86); // icy armor
+  if (target.guard) dmg = Math.round(dmg * 0.7); // Void Knight shields
+  if (target.shield > 0) { hitShield(attacker, target, dmg); return; }
   target.setHp(target.hp - dmg);
   applyElement(attacker, target, base, dmg);
   target.flash = 1;
@@ -1474,6 +1594,7 @@ function applyElement(attacker, target, base, dmg) {
 }
 // Burn and poison tick every half second
 function updateDots(u, dt) {
+  if (u.shield > 0) { u.dots.length = 0; return; } // the void shield blocks burn and poison
   for (let i = u.dots.length - 1; i >= 0; i--) {
     const d = u.dots[i];
     d.t -= dt; d.acc += dt;
@@ -1494,7 +1615,7 @@ function killUnit(u) {
   u.alive = false;
   if (u.team === 'enemy') {
     if (!save.defeated) save.defeated = {};
-    save.defeated[u.isBoss ? 'boss:' + u.bossName : u.model] = 1;
+    if (!u.devoured) save.defeated[u.isBoss ? 'boss:' + u.bossName : u.model] = 1;
   }
   u.hpBar.visible = false;
   u.play('death', 0.1);
@@ -1508,7 +1629,8 @@ function killUnit(u) {
     tween(0.25, (k) => u.group.scale.setScalar(sx * (1 - k)), () => { if (u.team === 'enemy') removeUnit(u); else u.group.visible = false; });
     if (u.team === 'enemy') flyCoins(p.clone().setY(1), u.isBoss ? 12 : Math.min(5, 1 + Math.floor(u.tier / 2)));
   });
-  if (u.isBoss) { slowMo(1.2); shake = 1; audio.play('slam', { volume: 1 }); }
+  if (u.isBoss) { slowMo(u.final ? 2.4 : 1.2); shake = u.final ? 1.6 : 1; audio.play('slam', { volume: 1 }); }
+  if (u.shieldMesh) { u.group.remove(u.shieldMesh); u.shieldMesh = null; u.shield = 0; }
 }
 
 function slowMo(seconds) {
@@ -1518,6 +1640,7 @@ function slowMo(seconds) {
 
 // Projectiles for flyers
 const projectiles = [];
+function dropShot(p) { scene.remove(p.mesh); p.mesh.material.dispose(); }
 const orbGeo = new THREE.SphereGeometry(0.22, 12, 8);
 function shoot(from, to, dmg, team, tier, splash, opts = {}) {
   const color = opts.color || (team === 'player' ? new THREE.Color(0.6, 1.8, 2.6) : new THREE.Color(2.6, 0.8, 1.6));
@@ -1536,7 +1659,7 @@ function updateProjectiles(dt) {
     const d = tmp.distanceTo(p.mesh.position);
     if (!target.alive && d > 0.5) { // target died: fizzle
       burst(p.mesh.position, p.color, 4, 2, 0.3, 0.25, 1);
-      scene.remove(p.mesh); projectiles.splice(i, 1); continue;
+      dropShot(p); projectiles.splice(i, 1); continue;
     }
     if (d < 0.4) {
       dealDamage(p.from, target, p.dmg);
@@ -1549,7 +1672,7 @@ function updateProjectiles(dt) {
         groundRing(target.group.position, p.color, p.splash * 1.2, 0.35);
       }
       audio.play('orb_hit', { volume: 0.4, gap: 0.05 });
-      scene.remove(p.mesh); projectiles.splice(i, 1); continue;
+      dropShot(p); projectiles.splice(i, 1); continue;
     }
     p.mesh.position.addScaledVector(tmp.sub(p.mesh.position).normalize(), Math.min(d, p.speed * dt));
     glow.spawn(p.mesh.position, tmp2.set(0, 0, 0), p.color, 0.45, 0.25);
@@ -1611,10 +1734,155 @@ function mageRelease(u) {
   }
 }
 
+// ============================================================ Final boss: Voidlord Eternus (level 150)
+// Phase 1 THE KING: element changes every 8 s. Phase 2 THE SUMMONER (66% HP): 6 minions + a void shield
+// that only Mage spells break quickly. Phase 3 THE DEVOURER (33% HP): faster, shadow life-steal, and every
+// 10 s he takes your strongest monster (up to 3 times).
+const PHASE_COLORS = [[0xff2ad0, 0xb04cff], [0x2ad8ff, 0x3a8aff], [0xff2a2a, 0xff3a1a]];
+let legendDone = null;
+function eternusRecolor(u, phase) {
+  const [eye, crack] = PHASE_COLORS[phase];
+  for (const m of u.mats) {
+    if (!m.emissive) continue;
+    if (m.name === 'eternusEye') { m.baseEm = new THREE.Color(eye).multiplyScalar(2.2); m.color.setHex(eye).lerp(tmpC.setRGB(1, 1, 1), 0.25); }
+    else if (m.userData.crack) m.baseEm = new THREE.Color(crack).multiplyScalar(m.userData.crack);
+    else continue;
+    m.emissive.copy(m.baseEm);
+  }
+}
+function setBossElement(u, key) {
+  u.element = key;
+  if (!key) { if (u.elemRing) u.elemRing.visible = false; return; }
+  const col = new THREE.Color(ELEMENTS[key].color);
+  if (!u.elemRing) {
+    u.elemRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.6, depthWrite: false }));
+    u.elemRing.position.y = 0.05; u.elemRing.renderOrder = 3;
+    u.elemRing.scale.setScalar(u.radius * 1.5 + 0.4);
+    u.group.add(u.elemRing);
+    u.fxTimer = 0;
+  }
+  u.elemRing.visible = true;
+  u.elemRing.material.color.copy(col);
+  u.elemColor = col.clone().multiplyScalar(1.8);
+  floatText(u.group.position.clone().setY(u.height + 0.8), ELEMENTS[key].name + '!', key === 'fire' ? 'burn' : key === 'poison' ? 'poison' : 'crit');
+}
+function eternusTick(u, dt) {
+  if (u.phase === undefined) { u.phase = 0; u.elemT = 0; u.elemI = Math.floor(Math.random() * ELEMENT_KEYS.length); u.devourT = 5; u.devoured = 0; setBossElement(u, ELEMENT_KEYS[u.elemI]); }
+  const r = u.hp / u.maxHp;
+  if (u.phase === 0) {
+    u.elemT += dt;
+    if (u.elemT >= 8) { u.elemT = 0; u.elemI = (u.elemI + 1) % ELEMENT_KEYS.length; setBossElement(u, ELEMENT_KEYS[u.elemI]); }
+    if (r < 0.66) eternusPhase(u, 1);
+  } else if (u.phase === 1) {
+    if (r < 0.33) eternusPhase(u, 2);
+  } else if (u.devoured < 3) {
+    u.devourT -= dt;
+    if (u.devourT <= 0) { u.devourT = 10; devour(u); }
+  }
+  if (u.shieldMesh) {
+    u.shieldMesh.rotation.y += dt * 0.7;
+    u.shieldMesh.material.opacity = 0.2 + Math.sin(elapsed * 5) * 0.06;
+  }
+}
+function eternusPhase(u, p) {
+  u.phase = p;
+  eternusRecolor(u, p);
+  showBanner(p === 1 ? 'THE SUMMONER!' : 'THE DEVOURER!', 'red');
+  shake = Math.max(shake, 0.9);
+  slowMo(0.5);
+  audio.play('slam', { volume: 1 });
+  groundRing(u.group.position, p === 1 ? C.blue : C.red, 7, 0.7);
+  burst(u.group.position.clone().setY(u.height * 0.6), p === 1 ? C.blue : C.red, 40, 6, 0.6, 0.8, 2);
+  if (p === 1) {
+    setBossElement(u, null);
+    // Void shield
+    u.shield = u.maxHp * 0.2;
+    u.shieldMax = u.shield;
+    const m = new THREE.Mesh(new THREE.IcosahedronGeometry(u.height * 0.62, 2), new THREE.MeshStandardMaterial({ color: 0x6ad8ff, emissive: 0x2a9aff, emissiveIntensity: 1, transparent: true, opacity: 0.22, depthWrite: false, flatShading: true }));
+    m.position.y = u.height * 0.55;
+    m.add(new THREE.Mesh(m.geometry, new THREE.MeshBasicMaterial({ color: 0x9aeaff, wireframe: true, transparent: true, opacity: 0.5, depthWrite: false })));
+    u.shieldMesh = m;
+    u.group.add(m);
+    // 6 shadow minions
+    const guard = currentLevel && currentLevel.units[0];
+    const tier = Math.max(1, (guard ? guard.tier : 6) - 2);
+    for (let i = 0; i < 6; i++) {
+      const a = -Math.PI * 0.85 + (i / 5) * Math.PI * 0.7 + Math.PI / 2;
+      const ranged = i % 3 === 2;
+      createUnit({ team: 'enemy', type: ranged ? 'ranged' : 'melee', tier, row: 0, col: 0, model: ranged ? 'P_Bat_Eye' : 'P_Slime_Shadow', element: 'shadow', minion: true }).then((mn) => {
+        if (state !== 'battle') { removeUnit(mn); return; }
+        mn.group.position.set(clamp(u.group.position.x + Math.cos(a) * 3, -6 * K, 6 * K), 0, u.group.position.z + Math.sin(a) * 2.6);
+        mn.group.rotation.y = 0;
+        mn.hpBar.visible = true; if (mn.badge) mn.badge.visible = false;
+        mn.stats = { ...mn.stats, hp: Math.round(mn.stats.hp * finalScale), dmg: Math.round(mn.stats.dmg * finalScale) }; mn.maxHp = mn.stats.hp;
+        mn.setHp(mn.maxHp); mn.dots = []; mn.slow = 0; mn.stun = 0; mn.cooldown = rand(0.4, 0.9); mn.target = null;
+        popIn(mn, 0.05);
+        smoke(mn.group.position, 8, C.shadow, 1);
+      });
+    }
+  } else {
+    if (u.shieldMesh) breakShield(u, true);
+    setBossElement(u, 'shadow');
+    u.stats.speed *= 1.35;
+    u.stats.interval *= 0.75;
+  }
+}
+function hitShield(attacker, u, dmg) {
+  // Mage spells crack the void shield 4x faster
+  const sd = dmg * (attacker.type === 'mage' ? 4 : 1);
+  u.shield -= sd;
+  u.flash = 0.5;
+  floatText(u.group.position.clone().setY(u.height * 0.9), formatNum(Math.round(sd)), 'shield');
+  burst(u.group.position.clone().setY(u.height * 0.6), C.blue, 4, 3, 0.3, 0.3, 1);
+  if (u.shield <= 0) breakShield(u);
+}
+function breakShield(u, silent = false) {
+  u.shield = 0;
+  if (u.shieldMesh) { u.group.remove(u.shieldMesh); u.shieldMesh.geometry.dispose(); u.shieldMesh.material.dispose(); u.shieldMesh.children[0].material.dispose(); u.shieldMesh = null; }
+  burst(u.group.position.clone().setY(u.height * 0.55), C.blue, 50, 8, 0.6, 0.8, 3);
+  if (!silent) { showBanner('SHIELD BROKEN!', 'gold'); audio.play('crit', { volume: 0.8 }); shake = Math.max(shake, 0.6); }
+}
+function devour(u) {
+  let victim = null;
+  for (const o of units) if (o.alive && o.team === 'player' && (!victim || o.maxHp > victim.maxHp)) victim = o;
+  if (!victim) return;
+  u.devoured++;
+  showBanner('DEVOURED!', 'red');
+  audio.play('slam', { volume: 0.8, rate: 0.8 });
+  const from = victim.group.position.clone();
+  tween(0.7, (k) => {
+    tmp.lerpVectors(from, u.group.position, k).setY(1 + Math.sin(k * Math.PI) * 2);
+    glow.spawn(tmp, tmp2.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)), C.red, 0.5, 0.4, 0);
+  }, () => {
+    if (!victim.alive || state !== 'battle') return;
+    victim.team = 'enemy';
+    victim.devoured = true;
+    victim.hpFill.material.color.setHex(0xff4848);
+    victim.setHp(victim.maxHp * 0.6);
+    victim.target = null; victim.retarget = 0; victim.dots = []; victim.stun = 0;
+    victim.flash = 1;
+    groundRing(victim.group.position, C.red, 2.4, 0.5);
+    floatText(victim.group.position.clone().setY(victim.height + 0.6), 'DEVOURED!', 'enemy');
+  });
+}
+// Victory over Eternus: LEGEND screen with credits, then endless mode
+async function legendFinale() {
+  save.legend = true;
+  persist();
+  platform.happyTime();
+  confetti(); setTimeout(confetti, 600);
+  audio.play('levelup', { volume: 0.9, vary: 0 });
+  const roll = document.querySelector('#legend .roll');
+  roll.style.animation = 'none'; void roll.offsetWidth; roll.style.animation = '';
+  showScreen('legend', true);
+  await new Promise((r) => { legendDone = r; });
+}
+
 function updateBattle(dt) {
   battleTime += dt;
   for (const u of units) {
     if (!u.alive) continue;
+    if (u.final) eternusTick(u, dt);
     if (u.dots.length) { updateDots(u, dt); if (!u.alive) continue; }
     const slowK = u.slow > 0 ? 0.7 : 1;
     if (u.slow > 0) u.slow -= dt;
@@ -1700,19 +1968,27 @@ function updateBattle(dt) {
     }
   }
   for (const u of alive) {
-    u.group.position.x = clamp(u.group.position.x, -6.5, 6.5);
-    u.group.position.z = clamp(u.group.position.z, -9.5, 9.5);
+    u.group.position.x = clamp(u.group.position.x, -6.5 * K, 6.5 * K);
+    u.group.position.z = clamp(u.group.position.z, -9.5 * K, 9.5 * K);
   }
   const pAlive = units.some((u) => u.alive && u.team === 'player');
   const eAlive = units.some((u) => u.alive && u.team === 'enemy');
   if (!eAlive) endBattle(true);
   else if (!pAlive) endBattle(false);
-  else if (battleTime > 90) endBattle(false);
+  else if (battleTime > (currentLevel && currentLevel.final ? 150 : 90)) endBattle(false);
+  else if (!(currentLevel && currentLevel.final)) {
+    // Stuck battle (e.g. Mages healing more than the damage taken): after the first 10 s, if the enemy's
+    // total health has not gone down for 10 s, it counts as a normal loss. Not used on the final boss.
+    let foeHp = 0;
+    for (const u of units) if (u.alive && u.team === 'enemy') foeHp += u.hp;
+    if (foeHp < stallLow - 0.5) { stallLow = foeHp; stallAt = battleTime; }
+    if (battleTime - Math.max(10, stallAt) > 10) endBattle(false, "YOUR ARMY CAN'T WIN!");
+  }
 }
 
-async function endBattle(won) {
+async function endBattle(won, loseText) {
   state = 'result';
-  for (const p of projectiles) scene.remove(p.mesh);
+  for (const p of projectiles) dropShot(p);
   projectiles.length = 0;
   if (won) {
     slowMo(0.9);
@@ -1720,7 +1996,8 @@ async function endBattle(won) {
     audio.play('win', { volume: 0.9, vary: 0 });
     for (const u of playerUnits()) if (u.alive) { u.play('win', 0.2); u.hpBar.visible = false; }
     confetti();
-    await wait(2.0);
+    await wait(currentLevel && currentLevel.final ? 3.2 : 2.0);
+    if (currentLevel && currentLevel.final) await legendFinale();
     const coins = winCoins(save.level);
     $('winCoins').textContent = formatNum(coins);
     $('tripleBtn').classList.toggle('hidden', !platform.hasRewarded);
@@ -1728,11 +2005,11 @@ async function endBattle(won) {
     showScreen('win', true);
     platform.happyTime();
   } else {
-    showBanner('DEFEAT', 'red');
+    showBanner(loseText || 'DEFEAT', 'red');
     audio.play('lose', { volume: 0.9, vary: 0 });
     for (const u of enemyUnits()) if (u.alive) { u.play('win', 0.2); u.hpBar.visible = false; }
     await wait(1.8);
-    const coins = Math.max(5, Math.round(winCoins(save.level) * 0.3));
+    const coins = Math.max(10, Math.round(winCoins(save.level) * 0.5)); // half a win (was 30%)
     $('loseCoins').textContent = formatNum(coins);
     $('loseTip').textContent = pick([
       'The enemy gets a little weaker every time you try again!',
@@ -1742,11 +2019,19 @@ async function endBattle(won) {
       'A ? badge hides how strong that enemy is. Be ready!',
       'Sell weak monsters to make room for bigger merges.',
     ]);
+    if (currentLevel && currentLevel.final) $('loseTip').textContent = pick([
+      'Eternus barely weakens. Break his SHIELD with Mage spells!',
+      'In his last phase he DEVOURS your strongest monster. Have more than one big hitter!',
+      'Kill the Void Knights fast: they guard the King.',
+    ]);
+    // First defeat ever: explain the comeback rule when it means the most
+    if (!(save.tips && save.tips.lose) && !(currentLevel && currentLevel.final)) {
+      save.tips = { ...(save.tips || {}), lose: 1 };
+      $('loseTip').textContent = 'You keep 30% of the coins, and this enemy gets a little weaker every time you try again!';
+    }
     pendingReward = coins;
-    // One comeback offer per defeat: a bonus monster, or after 2 failed tries a level skip
-    const stuck = save.foe && save.foe.level === save.level && save.foe.losses >= 1;
-    $('bonusBtn').classList.toggle('hidden', !platform.hasRewarded || stuck);
-    $('skipBtn').classList.toggle('hidden', !platform.hasRewarded || !stuck);
+    // One comeback offer per defeat: retry with a bonus monster
+    $('bonusBtn').classList.toggle('hidden', !platform.hasRewarded);
     showScreen('lose', true);
   }
 }
@@ -1767,7 +2052,7 @@ async function restoreArmy(board) {
   updatePower();
 }
 
-async function afterResult(won, coins, skipped = false) {
+async function afterResult(won, coins) {
   showScreen('win', false); showScreen('lose', false);
   save.coins += coins;
   bumpCoins();
@@ -1779,7 +2064,7 @@ async function afterResult(won, coins, skipped = false) {
   if (won) platform.sendScore(prevLevel);
   await restoreArmy(battleBoard);
   // Treasure chest every 5 levels
-  if (won && !skipped && prevLevel % 5 === 0) {
+  if (won && prevLevel % 5 === 0) {
     await chestSequence(prevLevel);
   }
   // Midgame ad between levels. CrazyGames and Playgama pace these themselves, other platforms every 3 fights.
@@ -1797,8 +2082,26 @@ async function afterResult(won, coins, skipped = false) {
 let lastRewardedAt = -1e9;
 let pendingBonus = false;
 // Every rewarded ad goes through here so we know when the last one played
+let rewardBusy = false;
 async function watchRewarded(id) {
-  const ok = await platform.rewardedAd(id);
+  // A second tap while an ad is already loading is ignored (no double ads, no double rewards)
+  if (rewardBusy) return false;
+  rewardBusy = true;
+  // Block the whole screen until the ad has finished or failed (no playing on while an ad loads)
+  let blocker = document.getElementById('adBlocker');
+  if (!blocker) {
+    blocker = document.createElement('div');
+    blocker.id = 'adBlocker';
+    blocker.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(10,5,25,.45);color:#fff;font:900 22px inherit;pointer-events:auto';
+    blocker.textContent = 'LOADING AD...';
+    document.body.appendChild(blocker);
+  }
+  blocker.style.display = 'flex';
+  let ok = false;
+  // Safety: never leave the screen blocked if the ad never answers (2 minutes)
+  try { ok = await Promise.race([platform.rewardedAd(id), new Promise((r) => setTimeout(() => r(false), 120000))]); } catch { ok = false; }
+  blocker.style.display = 'none';
+  rewardBusy = false;
   if (ok) lastRewardedAt = performance.now();
   else showBanner('NO AD RIGHT NOW', 'red');
   return ok;
@@ -1823,7 +2126,7 @@ async function chestSequence(level) {
   showBottom(false);
   for (const u of enemyUnits()) removeUnit(u);
   const closed = await envObject('p_Chest_Wood', 1.6);
-  closed.position.set(0, 9, 0);
+  closed.position.set(0, 9, -3); // on the empty enemy side, so big monsters never hide it
   closed.rotation.y = 0;
   scene.add(closed);
   chest = { obj: closed, level, opened: false, taps: 0 };
@@ -1834,7 +2137,7 @@ async function chestSequence(level) {
     audio.play('place', { volume: 0.8 });
     $('chestHint').classList.remove('hidden');
   });
-  camZoom = { pos: new THREE.Vector3(0, 7, 8), look: new THREE.Vector3(0, 0.8, 0), k: 0 };
+  camZoom = { pos: new THREE.Vector3(0, 10, 5), look: new THREE.Vector3(0, 0.8, -3), k: 0 };
   tween(0.6, (k) => { if (camZoom) camZoom.k = easeOutCubic(k); });
   await new Promise((r) => { chest.resolve = r; });
 }
@@ -1875,6 +2178,8 @@ async function tapChest() {
 }
 
 async function collectChest() {
+  if (!chest || !chest.reward || chest.collected) return; // never twice, never without a chest
+  chest.collected = true;
   showScreen('chestWin', false);
   const r = chest.reward;
   save.coins += r.coins;
@@ -1947,6 +2252,7 @@ const PROC_NAMES = {
   P_Slime_Green: 'Green Slime', P_Slime_Shadow: 'Shadow Slime', P_Slime_Lava: 'Lava Slime', P_Golem_Sand: 'Sand Golem', P_Golem_Ice: 'Ice Golem',
   P_Golem_Lava: 'Lava Golem', P_Golem_Crystal: 'Crystal Golem', P_Golem_Moss: 'Moss Golem', P_Snowman: 'Snowman Brute', P_Cactus: 'Cactus Brute',
   P_Bat_Eye: 'Eyeball Bat', P_Bat_Frost: 'Frost Bat', P_Bat_Sand: 'Sand Bat', P_Wisp_Fire: 'Fire Wisp', P_Wisp_Crystal: 'Crystal Wisp', P_Pumpkin: 'Pumpkin Ghost',
+  P_VoidKnight: 'Void Knight', P_Eternus: 'Voidlord Eternus',
 };
 function enemyName(model) {
   if (PROC_NAMES[model]) return PROC_NAMES[model];
@@ -1964,6 +2270,10 @@ function bestiaryGroups() {
     list.push({ key: 'boss:' + a.boss.name, model: a.boss.model, name: a.boss.name.split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' '), boss: true });
     return { title: THEMES[i].name, list };
   });
+  if (FINAL) groups.push({ title: THEMES[VOID_THEME].name, list: [
+    { key: GUARD_MODEL, model: GUARD_MODEL, name: 'Void Knight' },
+    { key: 'boss:' + ETERNUS.name, model: ETERNUS.model, name: 'Voidlord Eternus', boss: true },
+  ] });
   const wild = [];
   for (const t of Object.keys(ENEMIES)) for (const type of ['melee', 'ranged']) for (const m of ENEMIES[t][type]) if (!seen.has(m)) { seen.add(m); wild.push({ key: m, model: m, name: enemyName(m) }); }
   groups.push({ title: 'WILD MONSTERS', list: wild });
@@ -2031,10 +2341,12 @@ function setBookTab(tab) {
 
 // Big card for unlocks (Mages, new monster levels)
 let unlockDone = null;
-async function showUnlockCard({ ribbon, model, aura, name, text }) {
+async function showUnlockCard({ ribbon, model, aura, name, text, btn }) {
   const rib = document.querySelector('#newMon .ribbon');
   const old = rib.textContent;
+  const oldBtn = $('newMonBtn').textContent;
   rib.textContent = ribbon;
+  if (btn) $('newMonBtn').textContent = btn;
   $('newMonImg').src = await thumbnail(model, aura);
   $('newMonName').textContent = name;
   $('newMonTier').textContent = text;
@@ -2042,8 +2354,13 @@ async function showUnlockCard({ ribbon, model, aura, name, text }) {
   showScreen('newMon', true);
   await new Promise((r) => { unlockDone = r; });
   rib.textContent = old;
+  $('newMonBtn').textContent = oldBtn;
 }
 async function maybeUnlocks() {
+  if (FINAL && save.level >= HELL_FROM && !save.hellSeen) {
+    save.hellSeen = true; persist();
+    await showUnlockCard({ ribbon: 'WARNING!', model: GUARD_MODEL, name: 'HELL MODE!', text: 'From now on EVERY enemy has an element power, their power is hidden and retries barely help. Survive to level 150 to face the FINAL BOSS!', btn: "I'M READY!" });
+  }
   if (save.level >= MAGE_UNLOCK && !save.mageUnlocked) {
     save.mageUnlocked = true; persist();
     await showUnlockCard({ ribbon: 'NEW CLASS!', model: 'P_Mage_Sprite', name: 'MAGES UNLOCKED!', text: 'Mages heal nearby friends and cast area spells. Keep them in the MIDDLE row, behind your Brawlers!' });
@@ -2098,12 +2415,6 @@ click('bonusBtn', async () => {
   pendingBonus = true;
   afterResult(false, pendingReward);
 });
-click('skipBtn', async () => {
-  const ok = await watchRewarded('skip_level');
-  if (!ok) return;
-  showBanner('LEVEL SKIPPED!', 'gold');
-  afterResult(true, pendingReward, true);
-});
 click('dailyDoubleBtn', async () => {
   const ok = await watchRewarded('double_daily');
   if (!ok) return;
@@ -2118,6 +2429,7 @@ click('chestDoubleBtn', async () => {
   collectChest();
 });
 click('claimBtn', () => afterResult(true, pendingReward));
+click('legendBtn', () => { showScreen('legend', false); if (legendDone) { const d = legendDone; legendDone = null; d(); } });
 click('retryBtn', () => afterResult(false, pendingReward));
 click('tabMine', () => setBookTab('mine'));
 click('tabBest', () => setBookTab('best'));
@@ -2160,7 +2472,7 @@ async function doSignIn() {
 click('signInBtn', () => doSignIn());
 click('signInBtn2', () => { showScreen('settings', false); setPaused(false); doSignIn(); });
 click('guideBtn', async () => { showScreen('settings', false); await openGuide(); setPaused(false); });
-click('guideNext', () => { if (guidePage < GUIDE.length - 1) { guidePage++; renderGuide(); } else closeGuide(); });
+click('guideNext', () => { if (guidePage < guidePages.length - 1) { guidePage++; renderGuide(); } else closeGuide(); });
 click('guideBack', () => { if (guidePage > 0) { guidePage--; renderGuide(); } });
 click('guideSkip', () => closeGuide());
 click('elemOk', () => { showScreen('elemCard', false); if (elemCardDone) { const d = elemCardDone; elemCardDone = null; d(); } });
@@ -2176,7 +2488,7 @@ async function restartLevel() {
   if (state === 'loading-level' || state === 'chest') return;
   const wasBattle = state === 'battle' || state === 'result';
   state = 'loading-level';
-  for (const p of projectiles) scene.remove(p.mesh);
+  for (const p of projectiles) dropShot(p);
   projectiles.length = 0;
   showScreen('win', false); showScreen('lose', false);
   timeScale = 1; slowMoTimer = 0; camZoom = null;
@@ -2189,7 +2501,7 @@ async function restartLevel() {
 async function newGame() {
   if (state === 'loading-level' || state === 'chest') return;
   state = 'loading-level';
-  for (const p of projectiles) scene.remove(p.mesh);
+  for (const p of projectiles) dropShot(p);
   projectiles.length = 0;
   showScreen('win', false); showScreen('lose', false);
   timeScale = 1; slowMoTimer = 0; camZoom = null;
@@ -2198,7 +2510,7 @@ async function newGame() {
     board: [{ type: 'melee', tier: 1, row: 0, col: 2 }, { type: 'melee', tier: 1, row: 0, col: 1 }],
     discovered: { melee: 1, ranged: 0, mage: 0 }, levelsSinceAd: 0, freeUsedLevel: 0, foe: null, mageUnlocked: false, tierSeen: {},
   });
-  hintShown = false;
+  hintShownAt = 0;
   battleBoard = save.board.slice();
   await restoreArmy(save.board);
   persist();
@@ -2210,14 +2522,17 @@ function setPaused(p) {
   paused = p;
   syncGameplay();
 }
-hooks.onAdStart = () => { adActive = true; audio.setBlocked(true); };
-hooks.onAdEnd = () => { adActive = false; audio.setBlocked(!platform.isAudioEnabled()); };
-hooks.onPause = () => { paused = true; audio.setPaused(true); syncGameplay(); };
-hooks.onResume = () => { paused = false; audio.setPaused(false); syncGameplay(); };
+hooks.onAdStart = () => { adActive = true; adSince = performance.now(); audio.setBlocked(true); };
+// An ad that ended always resumes the game (some phones never send the platform's "resume" after an ad)
+hooks.onAdEnd = () => { adActive = false; sysPaused = false; audio.setBlocked(!platform.isAudioEnabled()); audio.setPaused(document.hidden); syncGameplay(); };
+hooks.onPause = () => { sysPaused = true; audio.setPaused(true); syncGameplay(); };
+hooks.onResume = () => { sysPaused = false; audio.setPaused(false); syncGameplay(); };
+// Anti-freeze: if the player touches the game while it is stuck paused (no ad showing), carry on
+window.addEventListener('pointerdown', () => { if (sysPaused && !adActive && !document.hidden) hooks.onResume(); }, true);
 hooks.onAudioChange = (on) => audio.setBlocked(!on || adActive);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) audio.setPaused(true);
-  else if (!adActive && !paused) audio.setPaused(false);
+  else if (!adActive && !paused && !sysPaused) audio.setPaused(false);
   syncGameplay();
 });
 window.addEventListener('blur', () => audio.setPaused(true));
@@ -2230,7 +2545,7 @@ window.addEventListener('contextmenu', (e) => e.preventDefault());
 let gameplayOn = false;
 function syncGameplay() {
   const menuOpen = !!document.querySelector('.screen.show');
-  const on = (state === 'prep' || state === 'battle') && !paused && !adActive && !document.hidden && !menuOpen;
+  const on = (state === 'prep' || state === 'battle') && !paused && !sysPaused && !adActive && !document.hidden && !menuOpen;
   if (on === gameplayOn) return;
   gameplayOn = on;
   if (on) platform.gameplayStart(); else platform.gameplayStop();
@@ -2250,7 +2565,9 @@ function frame() {
   const raw = forcedDt !== null ? forcedDt : Math.min((now - last) / 1000, 0.05);
   last = now;
   syncGameplay();
-  if (paused || adActive) { renderer.render(scene, camera); return; }
+  // Anti-freeze: an ad that never reports "closed" can't hold the game forever
+  if (adActive && performance.now() - adSince > 90000) hooks.onAdEnd();
+  if (paused || sysPaused || adActive) { renderer.render(scene, camera); return; }
   if (slowMoTimer > 0) { slowMoTimer -= raw; if (slowMoTimer <= 0) timeScale = 1; }
   const dt = raw * timeScale;
   elapsed += raw;
@@ -2291,7 +2608,7 @@ function frame() {
     if (u.auraRing) u.auraRing.material.opacity = u.alive ? 0.55 + Math.sin(elapsed * 3 + u.bob) * 0.25 : 0;
     // Element aura: pulsing ring and particles
     if (u.elemRing && u.alive) {
-      u.elemRing.material.opacity = 0.55 + Math.sin(elapsed * 4 + u.bob) * 0.3;
+      u.elemRing.material.opacity = 0.5 + Math.sin(elapsed * 4 + u.bob) * 0.2;
       u.fxTimer -= raw;
       if (u.fxTimer <= 0 && !lowQuality) {
         u.fxTimer = 0.12;
@@ -2368,16 +2685,21 @@ async function boot() {
     }
     tick();
   });
-  const arenaJob = saveJob.then(() => buildArena()).then(() => applyTheme(themeIndex(save.level))).then(tick);
+  // Faster start: the board shows as soon as the arena and first monsters are ready;
+  // trees, props and sound effects keep loading in the background
+  const arenaJob = saveJob.then(() => buildArena()).then(() => { applyTheme(tIdx(save.level)).catch(() => {}); }).then(tick);
   await saveJob;
   // Monsters needed for the first screen
   const firstModels = new Set();
   for (const b of save.board) firstModels.add(tierInfo(b.type, b.tier).model);
+  if (!save.guideSeen) for (const m of ['Blob_PinkBlob', 'Blob_GreenBlob', tierInfo('melee', 1).model, tierInfo('ranged', 1).model]) firstModels.add(m); // quick-start pictures
   const L = currentArmy();
   for (const e of L.units) firstModels.add(e.model);
   if (L.boss) firstModels.add(L.boss.model);
   const modelJobs = [...firstModels].map((m) => loadModel(monsterPath(m)).then(tick));
-  await Promise.all([arenaJob, sfxJob, ...modelJobs]);
+  sfxJob.catch(() => {});
+  await Promise.all([arenaJob, ...modelJobs]);
+  tick();
 
   // Place the saved army
   await Promise.all(save.board.map((b) => createUnit({ team: 'player', ...b })));
@@ -2467,6 +2789,7 @@ if (platform.name === 'local') {
             const weak = pu.sort((a, b) => a.tier - b.tier)[0];
             if (!weak || weak.tier >= 6) break;
             removeUnit(weak); save.coins += sellValue(weak.type, weak.tier, save.buys[weak.type]);
+            save.buys[weak.type] = Math.max(0, (save.buys[weak.type] || 0) - Math.pow(2, weak.tier - 1));
             continue;
           }
           await buy(type);
@@ -2477,16 +2800,17 @@ if (platform.name === 'local') {
         const you = armyPower(playerUnits()), foe = armyPower(enemyUnits());
         startBattle();
         let t = 0;
-        while (state === 'battle' && t < 95) { this.sim(0.5); t += 0.5; }
+        while (state === 'battle' && t < 160) { this.sim(0.5); t += 0.5; if (currentLevel && currentLevel.final) await new Promise((r) => setTimeout(r, 0)); }
         const won = enemyUnits().filter((u) => u.alive).length === 0;
         tries++;
         log.push({ L: save.level, won, you, foe, budget: save.foe && save.foe.budget, losses: save.foe && save.foe.losses });
+        if (opts.log) console.log('>> ' + JSON.stringify(log[log.length - 1]));
         await new Promise((r) => setTimeout(r, 0));
         showScreen('win', false); showScreen('lose', false);
         // Same bookkeeping as afterResult (no ads, chest coins added directly)
         const L = save.level;
-        if (won) { save.coins += winCoins(L) + (L % 5 === 0 ? winCoins(L) * 3 : 0); save.level++; }
-        else { save.coins += Math.max(5, Math.round(winCoins(L) * 0.3)); save.foe.losses++; }
+        if (won) { save.coins += winCoins(L) + (L % 5 === 0 ? winCoins(L) * 3 : 0); save.level++; if (isFinalLevel(L)) save.legend = true; }
+        else { save.coins += Math.max(10, Math.round(winCoins(L) * 0.5)); save.foe.losses++; }
         if (tries > (opts.maxTries || 400)) break;
         state = 'result';
         await restoreArmy(battleBoard);
@@ -2494,12 +2818,30 @@ if (platform.name === 'local') {
       }
       return log;
     },
+    async finalTrials(n, board) {
+      const out = [];
+      for (let i = 0; i < n; i++) {
+        for (const u of [...units]) removeUnit(u);
+        await Promise.all(board.map((b) => createUnit({ team: 'player', ...b })));
+        save.board = board; save.foe = null;
+        await this.quickSetup();
+        battleBoard = board;
+        startBattle();
+        let t = 0;
+        while (state === 'battle' && t < 160) { this.sim(0.5); t += 0.5; await new Promise((r) => setTimeout(r, 0)); }
+        const boss = units.find((u) => u.final);
+        out.push({ won: enemyUnits().filter((u) => u.alive).length === 0, t, phase: boss ? boss.phase : -1, bossHp: boss ? Math.round(100 * boss.hp / boss.maxHp) : 0, devoured: boss ? boss.devoured : 0, budget: save.foe && save.foe.budget });
+        showScreen('win', false); showScreen('lose', false);
+      }
+      return out;
+    },
     async quickSetup() {
       for (const u of enemyUnits()) removeUnit(u);
       const L = currentArmy();
       currentLevel = L;
-      await Promise.all(L.units.map((e) => createUnit({ team: 'enemy', type: e.type, tier: e.tier, row: e.row, col: e.col, seed: e.seed, model: e.model, element: e.element, hidden: e.hidden })));
-      if (L.boss) await createUnit({ team: 'enemy', type: 'melee', tier: 1, row: 1, col: 2, isBoss: true, model: L.boss.model, flying: L.boss.flying, budget: L.boss.budget, element: L.boss.element });
+      await Promise.all(L.units.map((e) => createUnit({ team: 'enemy', ...e })));
+      if (L.final) { preloadFinal(); await loadModel(monsterPath('P_Slime_Shadow')); await loadModel(monsterPath('P_Bat_Eye')); }
+      if (L.boss) await createUnit(bossOpts(L.boss)).then((b) => { b.bossName = L.boss.name; });
       state = 'prep';
     },
     step(dt) { forcedDt = dt; frame(); forcedDt = null; },
@@ -2508,13 +2850,13 @@ if (platform.name === 'local') {
       save.level = level;
       save.discovered = { melee: 10, ranged: 10 };
       save.coins = opts.coins || 2400;
-      hintShown = true;
+      hintsOff = true;
       await Promise.all(board.map((b) => createUnit({ team: 'player', ...b })));
       battleBoard = board;
       if (!opts.deferLevel) await setupLevel();
       $('hint').classList.add('hidden');
     },
-    setupLevel: () => setupLevel(),
+    setupLevel: () => setupLevel(), legendFinale: () => legendFinale(), get currentLevel() { return currentLevel; },
     demoMerge(type, tier) {
       const list = playerUnits().filter((u) => u.alive && u.type === type && u.tier === tier);
       const [a, b] = list;
@@ -2548,6 +2890,11 @@ if (platform.name === 'local') {
     get battleOver() { return state === 'result'; }, applyTheme: (i) => applyTheme(i), arenaIntro: () => arenaIntro(), restartLevel: () => restartLevel(), newGame: () => newGame(), screenOf(u) { const v = u.group.position.clone().setY(u.height * 0.5); v.project(camera); return [(v.x * 0.5 + 0.5) * innerWidth, (-v.y * 0.5 + 0.5) * innerHeight]; },
   };
 }
+
+// iOS Safari ignores user-scalable=no: block pinch and double-tap zoom so the game never zooms by accident
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 
 if (!CAPTURE) requestAnimationFrame(frame);
 boot().catch((e) => {

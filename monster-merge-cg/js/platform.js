@@ -17,9 +17,31 @@ export const hooks = {
 };
 
 // ---------------------------------------------------------------- Local (testing / own website)
+// Level jumps (?test=N) only work on the private test copy and on a local dev server, never on the public link
+const TEST_COPY = location.pathname.includes('/monster-merge-test/') || /^(localhost|127\.)/.test(location.hostname);
+const TEST_LEVEL = TEST_COPY ? Math.max(0, Math.min(300, parseInt(new URLSearchParams(location.search).get('test') || '0', 10) || 0)) : 0;
+function testSave(level) {
+  const cap = level >= 120 ? 15 : level >= 100 ? 14 : level >= 80 ? 13 : level >= 60 ? 12 : level >= 40 ? 11 : 10;
+  const t = (d) => Math.max(1, Math.min(cap, Math.round(Math.min(cap, 3 + level / 8)) - d));
+  const board = [];
+  [0, 0, 1, 0, 0].forEach((d, col) => board.push({ type: 'melee', tier: t(d), row: 0, col }));
+  board.push({ type: 'melee', tier: t(1), row: 1, col: 2 });
+  if (level >= 10) { board.push({ type: 'mage', tier: t(1), row: 1, col: 1 }); board.push({ type: 'mage', tier: t(1), row: 1, col: 3 }); }
+  [1, 0, 0, 0, 1].forEach((d, col) => board.push({ type: 'ranged', tier: t(d), row: 2, col }));
+  const tierSeen = {}; for (let i = 11; i <= cap; i++) tierSeen[i] = 1;
+  const d = new Date();
+  return {
+    level, coins: 200 + level * 40, buys: { melee: 20, ranged: 15, mage: level >= 10 ? 8 : 0 }, board,
+    discovered: { melee: t(0), ranged: t(0), mage: level >= 10 ? t(1) : 0 }, defeated: {}, mageUnlocked: level >= 10, tierSeen,
+    guideSeen: true, elemSeen: {}, hellSeen: false, legend: false, foe: null,
+    lastDaily: `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`, testFrom: level,
+  };
+}
 const local = {
   name: 'local',
   hasRewarded: true,
+  // Final boss mode: on in the web test build (the Playgama build has it too; CrazyGames/YouTube/Playhop do not)
+  finalBoss: true,
   async init() {},
   firstFrameReady() {},
   gameReady() {},
@@ -27,10 +49,15 @@ const local = {
   gameplayStop() {},
   happyTime() {},
   async loadData() {
+    // Test jump: ?test=150 starts at that level with a strong army, on a separate test save
+    if (TEST_LEVEL) {
+      try { const t = JSON.parse(localStorage.getItem(SAVE_KEY + '_test') || 'null'); if (t && t.testFrom === TEST_LEVEL) return t; } catch { /* ignore */ }
+      return testSave(TEST_LEVEL);
+    }
     try { return JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch { return null; }
   },
   saveData(obj) {
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify(obj)); } catch { /* storage blocked */ }
+    try { localStorage.setItem(TEST_LEVEL ? SAVE_KEY + '_test' : SAVE_KEY, JSON.stringify(TEST_LEVEL ? { ...obj, testFrom: TEST_LEVEL } : obj)); } catch { /* storage blocked */ }
   },
   async rewardedAd() {
     // Simulated ad for testing: always grants the reward.
@@ -50,6 +77,7 @@ const crazygames = {
   hasRewarded: true,
   adCapped: true, // the SDK limits midgame ads itself (max 1 every 3 minutes)
   noMidAfterReward: true, // CrazyGames rule: no midgame right after a rewarded ad
+  finalBoss: true, // hell mode from level 100 and Voidlord Eternus at level 150 (same as Playgama)
   sdk: null,
   playing: false,
   async init() {
@@ -60,6 +88,17 @@ const crazygames = {
       this.sdk = SDK;
       this.sdk.game.loadingStart();
     } catch (e) { console.warn('CrazyGames SDK init failed', e); this.sdk = null; }
+    if (!this.sdk) return;
+    // CrazyGames mute setting (required): it takes priority over the game's own sound buttons
+    try {
+      this.muted = !!(this.sdk.game.settings && this.sdk.game.settings.muteAudio);
+      this.sdk.game.addSettingsChangeListener((st) => {
+        this.muted = !!(st && st.muteAudio);
+        hooks.onAudioChange(!this.muted);
+      });
+    } catch {}
+    // Ad blocker: hide the reward-ad buttons instead of leaving buttons that do nothing (CrazyGames rule)
+    try { if (await withTimeout(this.sdk.ad.hasAdblock(), 3000, false)) this.hasRewarded = false; } catch {}
   },
   firstFrameReady() {},
   gameReady() { try { this.sdk && this.sdk.game.loadingStop(); } catch {} },
@@ -102,7 +141,8 @@ const crazygames = {
   rewardedAd() { return this.requestAd('rewarded'); },
   midgameAd() { return this.requestAd('midgame'); },
   sendScore() {},
-  isAudioEnabled() { return true; },
+  muted: false,
+  isAudioEnabled() { return !this.muted; },
 };
 
 // ---------------------------------------------------------------- YouTube Playables (via Mediacube)
@@ -249,6 +289,7 @@ const playhop = {
 const playgama = {
   name: 'playgama',
   hasRewarded: true,
+  finalBoss: true, // hell mode from level 100 and Voidlord Eternus at level 150
   adCapped: true, // Bridge enforces the minimum delay between interstitials itself
   bridge: null,
   playing: false,
@@ -317,19 +358,24 @@ const playgama = {
   showAd(kind, placement) {
     return new Promise((resolve) => {
       if (!this.bridge) { resolve(false); return; }
-      let opened = false, rewarded = false, done = false;
+      let opened = false, rewarded = false, done = false, heard = false;
       const finish = (v) => { if (done) return; done = true; this.pending = null; if (opened) hooks.onAdEnd(); resolve(v); };
       this.pending = {
         kind,
         on: (st) => {
+          heard = true;
           if (st === 'opened' && !opened) { opened = true; hooks.onAdStart(); }
           else if (st === 'rewarded') rewarded = true;
           else if (st === 'closed') finish(kind === 'r' ? rewarded : true);
           else if (st === 'failed') finish(false);
         },
       };
-      // Safety net if the platform never answers
-      setTimeout(() => { if (!opened) finish(false); }, 12000);
+      // Anti-freeze: when the Bridge skips an interstitial (too soon after the last one) it may send
+      // no event at all, so don't wait: carry on after 1.5 s of silence. An ad that started loading
+      // gets up to 10 s to open, and an open ad up to 75 s (interstitial) / 120 s (rewarded) to close.
+      setTimeout(() => { if (!heard) finish(false); }, kind === 'i' ? 1500 : 4000);
+      setTimeout(() => { if (!opened) finish(false); }, 10000);
+      setTimeout(() => finish(kind === 'r' ? rewarded : true), kind === 'i' ? 75000 : 120000);
       try {
         if (kind === 'r') this.bridge.advertisement.showRewarded(placement);
         else this.bridge.advertisement.showInterstitial(placement);
@@ -337,7 +383,16 @@ const playgama = {
     });
   },
   rewardedAd(id = 'reward') { return this.showAd('r', id); },
-  async midgameAd() { await this.showAd('i', 'level_break'); },
+  // Forced ads: at most one every 2.5 minutes and none in the first 3 minutes (kept here too, in case the
+  // Bridge config is not applied). Rewarded ads are optional and not limited.
+  bootAt: Date.now(),
+  lastInterstitial: 0,
+  async midgameAd() {
+    const now = Date.now();
+    if (now - this.bootAt < 180000 || now - this.lastInterstitial < 150000) return;
+    this.lastInterstitial = now;
+    await this.showAd('i', 'level_break');
+  },
   sendScore(level) { try { this.bridge && this.bridge.platform.sendMessage('level_completed', { level }); } catch {} },
   isAudioEnabled() { try { return this.bridge ? this.bridge.platform.isAudioEnabled !== false : true; } catch { return true; } },
   waitForSdk: true, // nothing loads before the Bridge is ready
@@ -352,7 +407,65 @@ const playgama = {
   },
 };
 
-const all = { local, crazygames, youtube, playhop, playgama };
+// ---------------------------------------------------------------- GamePix (SDK v3, manual lifecycle)
+const gamepix = {
+  name: 'gamepix',
+  hasRewarded: true,
+  finalBoss: true, // hell mode from level 100 and Voidlord Eternus at level 150 (same as Playgama)
+  g: null,
+  lastP: 0,
+  ready: false,
+  started: false,
+  lang: 'en',
+  async init() {
+    const g = window.GamePix;
+    if (!g) return;
+    this.g = g;
+    // Required handlers; they may fire more than once (our handlers are idempotent)
+    try { g.events.on('pause', () => hooks.onPause()); g.events.on('resume', () => hooks.onResume()); } catch {}
+    try { g.events.on('soundOff', () => hooks.onAudioChange(false)); g.events.on('soundOn', () => hooks.onAudioChange(true)); } catch {}
+    try { this.lang = (g.lang() || 'en').slice(0, 2); } catch {}
+  },
+  loadingProgress(p) {
+    const v = Math.max(this.lastP, Math.min(100, Math.round(p)));
+    this.lastP = v;
+    try { this.g && this.g.lifecycle.loading(v); } catch {}
+  },
+  firstFrameReady() {},
+  async gameReady() {
+    if (!this.g || this.ready) return;
+    this.loadingProgress(100);
+    try { await withTimeout(this.g.lifecycle.loaded(), 8000, null); } catch {}
+    this.ready = true;
+  },
+  gameplayStart() {
+    if (this.started || !this.g) return;
+    this.started = true;
+    try { this.g.lifecycle.gameStart(); } catch {}
+  },
+  gameplayStop() {},
+  happyTime() { try { this.ready && this.g.happyMoment('level_won'); } catch {} },
+  // GamePix syncs localStorage itself (read known keys only)
+  async loadData() { try { return JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch { return null; } },
+  saveData(obj) { try { localStorage.setItem(SAVE_KEY, JSON.stringify(obj)); } catch {} },
+  async showAd(kind) {
+    if (!this.g) return false;
+    hooks.onAdStart();
+    let r = null;
+    try {
+      const call = kind === 'r' ? this.g.ads.reward() : this.g.ads.interstitial();
+      r = await withTimeout(call, kind === 'r' ? 120000 : 75000, { success: false });
+    } catch { r = { success: false }; }
+    hooks.onAdEnd();
+    return !!(r && r.success);
+  },
+  rewardedAd() { return this.showAd('r'); },
+  async midgameAd() { await this.showAd('i'); },
+  sendScore() {},
+  isAudioEnabled() { return true; },
+};
+
+const all = { local, crazygames, youtube, playhop, playgama, gamepix };
 export const platform = all[window.PLATFORM] || local;
 export function detectLanguage() {
   if (platform.lang) return platform.lang;

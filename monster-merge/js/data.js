@@ -114,12 +114,17 @@ export function unitHeight(type, tier) {
 }
 
 // ---------------------------------------------------------------- Economy
+// Price of a level-1 monster: +3% per buy (was +5.5%), so coins keep up with merging
 export function buyPrice(buys) {
-  return Math.round(6 * Math.pow(1.055, buys));
+  return Math.round(6 * Math.pow(1.03, buys));
 }
+// Coins per win: 24, +6.5% per level (was 18, +6%)
 export function winCoins(level) {
-  return Math.round(18 * Math.pow(1.06, level - 1)) + (level % 10 === 0 ? Math.round(40 * Math.pow(1.06, level - 1)) : 0);
+  return Math.round(24 * Math.pow(1.065, level - 1)) + (level % 10 === 0 ? Math.round(40 * Math.pow(1.065, level - 1)) : 0);
 }
+// The old economy, used only for the enemy's minimum-size curve so enemy strength stays as it was
+const oldBuyPrice = (buys) => Math.round(6 * Math.pow(1.055, buys));
+const oldWinCoins = (level) => Math.round(18 * Math.pow(1.06, level - 1)) + (level % 10 === 0 ? Math.round(40 * Math.pow(1.06, level - 1)) : 0);
 export const START_COINS = 30;
 
 // Expected army size (in tier-1 units) of a typical player after each level,
@@ -129,10 +134,10 @@ export const expected = [];
   let bal = START_COINS, nm = 0, nr = 0, units = 2;
   for (let L = 1; L <= 1001; L++) {
     expected[L] = units; // army before fighting level L
-    bal += winCoins(L);
+    bal += oldWinCoins(L);
     for (;;) {
       const line = nm <= nr * 1.6 ? 'm' : 'r';
-      const p = buyPrice(line === 'm' ? nm : nr);
+      const p = oldBuyPrice(line === 'm' ? nm : nr);
       if (bal < p) break;
       bal -= p; units++;
       if (line === 'm') nm++; else nr++;

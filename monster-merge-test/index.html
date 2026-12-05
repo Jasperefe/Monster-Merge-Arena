@@ -5,9 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <link rel="icon" href="data:,">
 <title>Monster Merge Arena</title>
+
 <script>window.PLATFORM = "local";</script>
 <script>window.PLATFORM = window.PLATFORM || 'local';</script>
-<link rel="stylesheet" href="css/style.css?v=20261122094309">
+<link rel="stylesheet" href="css/style.css?v=20261126120000">
 </head>
 <body>
 <canvas id="game"></canvas>
@@ -41,11 +42,12 @@
   <div class="power-side you"><small>YOU</small><b id="powerYou">0</b></div>
   <div class="power-vs">VS</div>
   <div class="power-side foe"><small>ENEMY</small><b id="powerFoe">0</b></div>
+  <div class="power-meter"><i id="powerMeter"></i></div>
 </div>
 
 <!-- Bottom controls -->
 <div id="bottom" class="hidden">
-  <button id="freeBtn" class="free-btn hidden"><span style="font-size:30px"><i data-ico="gift"></i></span>FREE<br>MONSTER<span class="ad-tag" style="margin:2px 0 0">AD</span></button>
+  <button id="freeBtn" class="free-btn hidden"><span class="free-ico"><i data-ico="gift"></i></span><span class="free-txt">FREE<br>MONSTER<span class="ad-tag">AD</span></span></button>
   <button id="buyMage" class="buy-btn mage hidden">
     <span class="buy-ico"><i data-ico="wand"></i></span><span class="buy-name">MAGE</span>
     <span class="buy-price"><span class="coin-icon"></span><span id="priceMage">6</span></span>
@@ -235,6 +237,6 @@
 <script type="importmap">
 { "imports": { "three": "./lib/three/three.module.js", "three/addons/": "./lib/three/addons/" } }
 </script>
-<script type="module" src="js/main.js?v=20261122094309"></script>
+<script type="module" src="js/main.js?v=20261126120000"></script>
 </body>
 </html>

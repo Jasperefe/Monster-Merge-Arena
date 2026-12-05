@@ -5,18 +5,18 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { platform, hooks, detectLanguage } from './platform.js?v=20261122094309';
-import { AudioManager } from './audio.js?v=20261122094309';
+import { platform, hooks, detectLanguage } from './platform.js?v=20261126120000';
+import { AudioManager } from './audio.js?v=20261126120000';
 import {
   LINES, MAX_TIER, AURA_COLORS, tierInfo, enemyModel, unitStats, unitHeight,
   buyPrice, winCoins, START_COINS, buildLevel, bossStats, expected, sellValue,
   ELEMENTS, ARENAS, arenaIndex, arenaTwist, unitValue, coinUnits, enemyBudget, mercy,
   LINE_KEYS, MAGE_UNLOCK, TIER_TITLES, TIER_ACCESSORY, TIER_UNLOCK, tierCap, ENEMIES, BOSSES,
   ELEMENT_KEYS, HELL_FROM, FINAL_LEVEL, GUARD_MODEL, ETERNUS, FINAL_RATIO,
-} from './data.js?v=20261122094309';
-import { isProc, procFlying, procBig, buildCreature, PROC } from './creatures.js?v=20261122094309';
-import { icon, applyIcons } from './icons.js?v=20261122094309';
-import { THEMES, themeIndex, VOID_THEME, isProp, buildProp, ambientParticles, animatedUniforms, lavaMaterial, glowTexture } from './themes.js?v=20261122094309';
+} from './data.js?v=20261126120000';
+import { isProc, procFlying, procBig, buildCreature, PROC } from './creatures.js?v=20261126120000';
+import { icon, applyIcons } from './icons.js?v=20261126120000';
+import { THEMES, themeIndex, VOID_THEME, isProp, buildProp, ambientParticles, animatedUniforms, lavaMaterial, glowTexture } from './themes.js?v=20261126120000';
 
 // ============================================================ Helpers
 const $ = (id) => document.getElementById(id);
@@ -56,18 +56,22 @@ function updateTweens(dt) {
 const wait = (s) => new Promise((r) => tween(s, () => {}, r));
 
 // ============================================================ Board layout
-const TILE = 2;
+// Arena scale: the whole board is 20% bigger than before (wider squares, bigger gap
+// between the armies) while monsters keep their size, so battles feel less crowded
+const K = 1.2;
+const TILE = 2 * K;
 const COLS = 5;
 const ROWS = 3;
-// Player rows at z = 3, 5, 7 (row 0 is the front). Enemy rows at z = -3, -5, -7.
+const ENEMY_ROWS = 3;
+// Player rows at z = 3, 5, 7 (row 0 is the front). Enemy rows at z = -3, -5, -7. (All times K.)
 function cellPos(team, row, col) {
   const x = (col - 2) * TILE;
-  const z = team === 'player' ? 3 + row * TILE : -3 - row * TILE;
+  const z = team === 'player' ? 3 * K + row * TILE : -3 * K - row * TILE;
   return new THREE.Vector3(x, 0, z);
 }
 function posToCell(p) {
   const col = Math.round(p.x / TILE + 2);
-  const row = Math.round((p.z - 3) / TILE);
+  const row = Math.round((p.z - 3 * K) / TILE);
   if (col < 0 || col >= COLS || row < 0 || row >= ROWS) return null;
   return { row, col };
 }
@@ -96,6 +100,7 @@ let timeScale = 1;
 let slowMoTimer = 0;
 let shake = 0;
 let battleTime = 0;
+let stallLow = Infinity, stallAt = 0; // stuck-battle check: lowest enemy health so far, and when it last went down
 let currentLevel = null;
 let hintShownAt = 0; // level whose hint was dismissed (merge or fight)
 let hintsOff = false; // demo/trailer mode
@@ -176,7 +181,7 @@ function resize() {
   camera.updateProjectionMatrix();
   const dir = new THREE.Vector3(0, 0.82, 0.57).normalize();
   const corners = [];
-  for (const x of [-5.2, 5.2]) for (const z of [-8, 8]) for (const y of [0, 2]) corners.push(new THREE.Vector3(x, y, z));
+  for (const x of [-5.2 * K, 5.2 * K]) for (const z of [-8 * K, 8 * K]) for (const y of [0, 2]) corners.push(new THREE.Vector3(x, y, z));
   // Short landscape phones: buttons move to the sides, so the board gets the middle
   const shortLand = h < 520 && w > h * 1.3;
   document.documentElement.classList.toggle('short-land', shortLand);
@@ -249,7 +254,11 @@ const envPath = (name) => `assets/models/env/${name}.glb`;
 
 async function envObject(name, height, opts = {}) {
   const t = await loadModel(envPath(name));
-  const obj = t.scene.clone(true);
+  // Models with a skeleton (only the chests) need a skeleton-aware copy, or they stay tied to the original's bones
+  let skinned = false;
+  t.scene.traverse((o) => { if (o.isSkinnedMesh) skinned = true; });
+  const obj = skinned ? cloneSkinned(t.scene) : t.scene.clone(true);
+  if (skinned) obj.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
   const s = height / t.size.y;
   const g = new THREE.Group();
   obj.scale.setScalar(s);
@@ -282,8 +291,9 @@ async function buildArena() {
   const s = TILE / cube.size.x;
   const addCube = (x, z, alt, y = -1, receiveOnly = false) => {
     const o = cube.scene.clone(true);
-    o.scale.setScalar(s);
-    o.position.set(x - cube.center.x * s, y - cube.center.y * s, z - cube.center.z * s);
+    const sy = s / K; // wider tiles, same height, so the floor top stays at y = 0
+    o.scale.set(s, sy, s);
+    o.position.set(x - cube.center.x * s, y - cube.center.y * sy, z - cube.center.z * s);
     o.traverse((m) => {
       if (m.isMesh) {
         m.material = (alt ? tintB : tintA).get(m.material) || m.material;
@@ -296,17 +306,17 @@ async function buildArena() {
   // Main field 7 x 10 tiles (board + one ring)
   for (let cx = -3; cx <= 3; cx++) {
     for (let cz = -5; cz <= 4; cz++) {
-      const x = cx * TILE, z = cz * TILE + 1;
+      const x = cx * TILE, z = cz * TILE + K;
       addCube(x, z, (cx + cz) % 2 !== 0, -1, true);
     }
   }
   // Second layer below, slightly smaller, for thickness
-  for (let cx = -2; cx <= 2; cx++) for (let cz = -4; cz <= 3; cz++) addCube(cx * TILE, cz * TILE + 1, false, -3, true);
+  for (let cx = -2; cx <= 2; cx++) for (let cz = -4; cz <= 3; cz++) addCube(cx * TILE, cz * TILE + K, false, -3, true);
 
   // Floating rock underneath
   const rockT = await loadModel(envPath('pf_RockPlatforms_Large'));
   const rock = rockT.scene.clone(true);
-  const rs = 2.3;
+  const rs = 2.3 * K;
   rock.scale.set(rs, rs * 1.4, rs * 2.0);
   rock.rotation.x = Math.PI;
   rock.position.set(-rockT.center.x * rs, -3.6, -rockT.center.z * rs * 2.0 + 0.5);
@@ -316,7 +326,7 @@ async function buildArena() {
   const markerGeo = new THREE.PlaneGeometry(TILE * 0.88, TILE * 0.88);
   markerGeo.rotateX(-Math.PI / 2);
   for (const team of ['player', 'enemy']) {
-    for (let row = 0; row < ROWS; row++) {
+    for (let row = 0; row < (team === 'player' ? ROWS : ENEMY_ROWS); row++) {
       for (let col = 0; col < COLS; col++) {
         const mat = new THREE.MeshBasicMaterial({
           color: team === 'player' ? 0x4fb8ff : 0xff6b6b, transparent: true, opacity: team === 'player' ? 0.22 : 0.16,
@@ -342,7 +352,7 @@ async function buildArena() {
   const tower = await envObject('pf_Tower', 9);
   tower.position.y = 0.2;
   castleIsland.add(tower);
-  castleIsland.position.set(0, -2, -22);
+  castleIsland.position.set(0, -2, -22 * K);
   envRoot.add(castleIsland);
 
   // Distant floating islands with trees
@@ -426,6 +436,7 @@ async function buildDecor(theme) {
   await Promise.all(theme.decor.map(async ([name, h, x, z, rot, noShadow]) => {
     const o = isProp(name) ? buildProp(name, h) : await envObject(name, h, { noShadow: !!noShadow });
     if (THEMES[themeNow] !== theme) return; // the arena changed while this was loading
+    x *= K; z *= K; // decor moves out with the bigger arena
     o.position.x = x; o.position.z = z;
     o.rotation.y = rot === undefined ? rand(0, TAU) : rot;
     if (o.userData.float) { o.position.y = rand(3, 8); floatProps.push({ obj: o, base: o.position.y, bob: rand(0, TAU) }); }
@@ -790,9 +801,10 @@ class Unit {
     }
     // Element ring on the ground
     if (elem) {
-      this.elemRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: elem.clone().multiplyScalar(1.6), transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending }));
+      // Smaller, softer ring in the element's own colour (was a big bright additive ring that turned white on snow)
+      this.elemRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: elem.clone(), transparent: true, opacity: 0.6, depthWrite: false }));
       this.elemRing.position.y = 0.05;
-      this.elemRing.scale.setScalar(this.radius * 2.1 + 0.3);
+      this.elemRing.scale.setScalar(this.radius * 1.3 + 0.25);
       this.elemRing.renderOrder = 3;
       this.group.add(this.elemRing);
       this.elemColor = elem.clone().multiplyScalar(1.8);
@@ -820,7 +832,7 @@ class Unit {
     // HP bar (shown in battle)
     this.hpBar = new THREE.Group();
     const bg = new THREE.Mesh(hpGeo, new THREE.MeshBasicMaterial({ color: 0x1a1030, depthTest: false, transparent: true, opacity: 0.8 }));
-    this.hpFill = new THREE.Mesh(hpGeo, new THREE.MeshBasicMaterial({ color: this.team === 'player' ? 0x5fe03a : 0xff4848, depthTest: false }));
+    this.hpFill = new THREE.Mesh(hpGeo, new THREE.MeshBasicMaterial({ color: this.team === 'player' ? 0x5fe03a : 0xff4848, depthTest: false, transparent: true, opacity: 1 })); // transparent too, so it draws after the dark background
     bg.scale.set(this.isBoss ? 2.4 : 1.05, this.isBoss ? 1.6 : 1, 1);
     this.hpFill.scale.copy(bg.scale).multiply(new THREE.Vector3(0.94, 0.7, 1));
     this.hpFill.position.z = 0.001;
@@ -941,10 +953,15 @@ function armyPower(list) {
   return Math.round(Math.sqrt(hp * dps) / 4);
 }
 function updatePower() {
-  $('powerYou').textContent = formatNum(armyPower(playerUnits()));
+  const you = armyPower(playerUnits()), foe = armyPower(enemyUnits());
+  $('powerYou').textContent = formatNum(you);
   const hide = currentLevel && currentLevel.hidePower && state !== 'battle' && state !== 'result';
-  $('powerFoe').textContent = hide ? '???' : formatNum(armyPower(enemyUnits()));
+  $('powerFoe').textContent = hide ? '???' : formatNum(foe);
   $('powerBar').classList.toggle('mystery', !!hide);
+  // Tug-of-war meter: blue share = your power, red = enemy (half and half when the enemy is hidden)
+  const share = hide || you + foe <= 0 ? 0.5 : you / (you + foe);
+  $('powerMeter').style.width = (Math.max(0.04, Math.min(0.96, share)) * 100).toFixed(1) + '%';
+  $('powerBar').classList.toggle('ahead', !hide && you >= foe);
 }
 function formatNum(n) {
   if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
@@ -1321,24 +1338,48 @@ function groundPoint(e, out) {
   raycaster.setFromCamera(ndc, camera);
   return raycaster.ray.intersectPlane(groundPlane, out);
 }
+// Exact check: the nearest monster whose real body (or level badge) is under the finger
+function bodyUnderFinger(list) {
+  let best = null, bestD = Infinity;
+  for (const u of list) {
+    const skip = [u.hpBar, u.auraRing, u.elemRing, u.shieldMesh];
+    const parts = [];
+    const walk = (o) => {
+      if (!o.visible || skip.includes(o)) return;
+      if (o.isMesh || o.isSprite) parts.push(o);
+      for (const c of o.children) walk(c);
+    };
+    walk(u.group);
+    // Animated monsters: refresh their bounds to the current pose so the exact test is fair
+    for (const m of parts) if (m.isSkinnedMesh) { m.computeBoundingBox(); m.computeBoundingSphere(); }
+    const hit = raycaster.intersectObjects(parts, false)[0];
+    if (hit && hit.distance < bestD) { bestD = hit.distance; best = u; }
+  }
+  return best;
+}
 function pickUnit(e) {
   ndc.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
-  // Ray against each player unit's bounding sphere, then fall back to the cell under the finger
+  // Old method: ray against each player unit's bounding sphere (closest to the camera wins)
   let best = null, bestD = Infinity;
+  const near = [];
   for (const u of playerUnits()) {
     if (!u.alive) continue;
     tmp.copy(u.group.position).setY(u.height * 0.5 + (u.flying ? 0.6 : 0));
     const d = raycaster.ray.distanceSqToPoint(tmp);
     const r = Math.max(0.9, u.height * 0.55);
+    if (d < r * r * 2.6) near.push(u);
     if (d < r * r) {
       const dc = raycaster.ray.origin.distanceTo(tmp);
       if (dc < bestD) { bestD = dc; best = u; }
     }
   }
-  if (best) return best;
-  if (groundPoint(e, tmp)) { const c = posToCell(tmp); if (c) return unitAt('player', c.row, c.col); }
-  return null;
+  // 1) the monster whose body is under the finger, 2) the monster on the tile under the finger, 3) the old method
+  let body = null;
+  try { body = near.length ? bodyUnderFinger(near) : null; } catch (err) { body = null; }
+  if (body) return body;
+  if (groundPoint(e, tmp)) { const c = posToCell(tmp); const u = c && unitAt('player', c.row, c.col); if (u) return u; }
+  return best;
 }
 function setHighlight(cell, ok) {
   for (const m of cellMarkers.player) {
@@ -1373,7 +1414,7 @@ canvas.addEventListener('pointermove', (e) => {
   if (!groundPoint(e, tmp)) return;
   const u = drag.unit;
   tmp.z += 0.6; // keep the monster visible above the finger
-  u.group.position.set(clamp(tmp.x, -6, 6), 1.1, clamp(tmp.z, -1, 9.5));
+  u.group.position.set(clamp(tmp.x, -6 * K, 6 * K), 1.1, clamp(tmp.z, -1, 9.5 * K));
   drag.moved = true;
   const c = posToCell(u.group.position);
   const other = c && unitAt('player', c.row, c.col);
@@ -1449,6 +1490,8 @@ function sellUnit(u) {
   flyCoins(p.clone().setY(1), Math.min(8, 2 + u.tier));
   floatText(p.clone().setY(2), '+' + formatNum(value), 'crit');
   save.coins += value;
+  // Selling brings the shop price back down: a level-N monster counts as 2^(N-1) fewer buys
+  save.buys[u.type] = Math.max(0, (save.buys[u.type] || 0) - Math.pow(2, u.tier - 1));
   setTimeout(() => { updateShopUI(); updatePower(); persist(); }, 300);
 }
 
@@ -1473,6 +1516,7 @@ function startBattle() {
   if (currentLevel && currentLevel.final) scaleFinalFoes();
   state = 'battle';
   battleTime = 0;
+  stallLow = Infinity; stallAt = 0;
   hintShownAt = save.level;
   $('hint').classList.add('hidden');
   showBottom(false);
@@ -1711,14 +1755,14 @@ function setBossElement(u, key) {
   if (!key) { if (u.elemRing) u.elemRing.visible = false; return; }
   const col = new THREE.Color(ELEMENTS[key].color);
   if (!u.elemRing) {
-    u.elemRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending }));
+    u.elemRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.6, depthWrite: false }));
     u.elemRing.position.y = 0.05; u.elemRing.renderOrder = 3;
-    u.elemRing.scale.setScalar(u.radius * 2.4 + 0.6);
+    u.elemRing.scale.setScalar(u.radius * 1.5 + 0.4);
     u.group.add(u.elemRing);
     u.fxTimer = 0;
   }
   u.elemRing.visible = true;
-  u.elemRing.material.color.copy(col).multiplyScalar(1.6);
+  u.elemRing.material.color.copy(col);
   u.elemColor = col.clone().multiplyScalar(1.8);
   floatText(u.group.position.clone().setY(u.height + 0.8), ELEMENTS[key].name + '!', key === 'fire' ? 'burn' : key === 'poison' ? 'poison' : 'crit');
 }
@@ -1767,7 +1811,7 @@ function eternusPhase(u, p) {
       const ranged = i % 3 === 2;
       createUnit({ team: 'enemy', type: ranged ? 'ranged' : 'melee', tier, row: 0, col: 0, model: ranged ? 'P_Bat_Eye' : 'P_Slime_Shadow', element: 'shadow', minion: true }).then((mn) => {
         if (state !== 'battle') { removeUnit(mn); return; }
-        mn.group.position.set(clamp(u.group.position.x + Math.cos(a) * 3, -6, 6), 0, u.group.position.z + Math.sin(a) * 2.6);
+        mn.group.position.set(clamp(u.group.position.x + Math.cos(a) * 3, -6 * K, 6 * K), 0, u.group.position.z + Math.sin(a) * 2.6);
         mn.group.rotation.y = 0;
         mn.hpBar.visible = true; if (mn.badge) mn.badge.visible = false;
         mn.stats = { ...mn.stats, hp: Math.round(mn.stats.hp * finalScale), dmg: Math.round(mn.stats.dmg * finalScale) }; mn.maxHp = mn.stats.hp;
@@ -1924,17 +1968,25 @@ function updateBattle(dt) {
     }
   }
   for (const u of alive) {
-    u.group.position.x = clamp(u.group.position.x, -6.5, 6.5);
-    u.group.position.z = clamp(u.group.position.z, -9.5, 9.5);
+    u.group.position.x = clamp(u.group.position.x, -6.5 * K, 6.5 * K);
+    u.group.position.z = clamp(u.group.position.z, -9.5 * K, 9.5 * K);
   }
   const pAlive = units.some((u) => u.alive && u.team === 'player');
   const eAlive = units.some((u) => u.alive && u.team === 'enemy');
   if (!eAlive) endBattle(true);
   else if (!pAlive) endBattle(false);
   else if (battleTime > (currentLevel && currentLevel.final ? 150 : 90)) endBattle(false);
+  else if (!(currentLevel && currentLevel.final)) {
+    // Stuck battle (e.g. Mages healing more than the damage taken): after the first 10 s, if the enemy's
+    // total health has not gone down for 10 s, it counts as a normal loss. Not used on the final boss.
+    let foeHp = 0;
+    for (const u of units) if (u.alive && u.team === 'enemy') foeHp += u.hp;
+    if (foeHp < stallLow - 0.5) { stallLow = foeHp; stallAt = battleTime; }
+    if (battleTime - Math.max(10, stallAt) > 10) endBattle(false, "YOUR ARMY CAN'T WIN!");
+  }
 }
 
-async function endBattle(won) {
+async function endBattle(won, loseText) {
   state = 'result';
   for (const p of projectiles) dropShot(p);
   projectiles.length = 0;
@@ -1953,11 +2005,11 @@ async function endBattle(won) {
     showScreen('win', true);
     platform.happyTime();
   } else {
-    showBanner('DEFEAT', 'red');
+    showBanner(loseText || 'DEFEAT', 'red');
     audio.play('lose', { volume: 0.9, vary: 0 });
     for (const u of enemyUnits()) if (u.alive) { u.play('win', 0.2); u.hpBar.visible = false; }
     await wait(1.8);
-    const coins = Math.max(5, Math.round(winCoins(save.level) * 0.3));
+    const coins = Math.max(10, Math.round(winCoins(save.level) * 0.5)); // half a win (was 30%)
     $('loseCoins').textContent = formatNum(coins);
     $('loseTip').textContent = pick([
       'The enemy gets a little weaker every time you try again!',
@@ -2035,8 +2087,20 @@ async function watchRewarded(id) {
   // A second tap while an ad is already loading is ignored (no double ads, no double rewards)
   if (rewardBusy) return false;
   rewardBusy = true;
+  // Block the whole screen until the ad has finished or failed (no playing on while an ad loads)
+  let blocker = document.getElementById('adBlocker');
+  if (!blocker) {
+    blocker = document.createElement('div');
+    blocker.id = 'adBlocker';
+    blocker.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(10,5,25,.45);color:#fff;font:900 22px inherit;pointer-events:auto';
+    blocker.textContent = 'LOADING AD...';
+    document.body.appendChild(blocker);
+  }
+  blocker.style.display = 'flex';
   let ok = false;
-  try { ok = await platform.rewardedAd(id); } catch { ok = false; }
+  // Safety: never leave the screen blocked if the ad never answers (2 minutes)
+  try { ok = await Promise.race([platform.rewardedAd(id), new Promise((r) => setTimeout(() => r(false), 120000))]); } catch { ok = false; }
+  blocker.style.display = 'none';
   rewardBusy = false;
   if (ok) lastRewardedAt = performance.now();
   else showBanner('NO AD RIGHT NOW', 'red');
@@ -2062,7 +2126,7 @@ async function chestSequence(level) {
   showBottom(false);
   for (const u of enemyUnits()) removeUnit(u);
   const closed = await envObject('p_Chest_Wood', 1.6);
-  closed.position.set(0, 9, 0);
+  closed.position.set(0, 9, -3); // on the empty enemy side, so big monsters never hide it
   closed.rotation.y = 0;
   scene.add(closed);
   chest = { obj: closed, level, opened: false, taps: 0 };
@@ -2073,7 +2137,7 @@ async function chestSequence(level) {
     audio.play('place', { volume: 0.8 });
     $('chestHint').classList.remove('hidden');
   });
-  camZoom = { pos: new THREE.Vector3(0, 7, 8), look: new THREE.Vector3(0, 0.8, 0), k: 0 };
+  camZoom = { pos: new THREE.Vector3(0, 10, 5), look: new THREE.Vector3(0, 0.8, -3), k: 0 };
   tween(0.6, (k) => { if (camZoom) camZoom.k = easeOutCubic(k); });
   await new Promise((r) => { chest.resolve = r; });
 }
@@ -2544,7 +2608,7 @@ function frame() {
     if (u.auraRing) u.auraRing.material.opacity = u.alive ? 0.55 + Math.sin(elapsed * 3 + u.bob) * 0.25 : 0;
     // Element aura: pulsing ring and particles
     if (u.elemRing && u.alive) {
-      u.elemRing.material.opacity = 0.55 + Math.sin(elapsed * 4 + u.bob) * 0.3;
+      u.elemRing.material.opacity = 0.5 + Math.sin(elapsed * 4 + u.bob) * 0.2;
       u.fxTimer -= raw;
       if (u.fxTimer <= 0 && !lowQuality) {
         u.fxTimer = 0.12;
@@ -2725,6 +2789,7 @@ if (platform.name === 'local') {
             const weak = pu.sort((a, b) => a.tier - b.tier)[0];
             if (!weak || weak.tier >= 6) break;
             removeUnit(weak); save.coins += sellValue(weak.type, weak.tier, save.buys[weak.type]);
+            save.buys[weak.type] = Math.max(0, (save.buys[weak.type] || 0) - Math.pow(2, weak.tier - 1));
             continue;
           }
           await buy(type);
@@ -2745,7 +2810,7 @@ if (platform.name === 'local') {
         // Same bookkeeping as afterResult (no ads, chest coins added directly)
         const L = save.level;
         if (won) { save.coins += winCoins(L) + (L % 5 === 0 ? winCoins(L) * 3 : 0); save.level++; if (isFinalLevel(L)) save.legend = true; }
-        else { save.coins += Math.max(5, Math.round(winCoins(L) * 0.3)); save.foe.losses++; }
+        else { save.coins += Math.max(10, Math.round(winCoins(L) * 0.5)); save.foe.losses++; }
         if (tries > (opts.maxTries || 400)) break;
         state = 'result';
         await restoreArmy(battleBoard);
