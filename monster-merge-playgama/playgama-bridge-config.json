@@ -1,0 +1,7 @@
+{
+  "loadingScreenType": "none",
+  "advertisement": {
+    "minimumDelayBetweenInterstitial": 150,
+    "initialInterstitialDelay": 180
+  }
+}
