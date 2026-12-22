@@ -2,24 +2,22 @@
 // Buy monsters, merge identical ones to evolve them, then watch the 3D battle.
 
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { platform, hooks, detectLanguage } from './platform.js?v=20261222190552';
-import { t, t as tr, setLang, applyI18n, startAutoFit, LANGS, NATIVE } from './i18n.js?v=20261222190552';
-import { AudioManager } from './audio.js?v=20261222190552';
+import { platform, hooks, detectLanguage } from './platform.js?v=20261222204852';
+import { t, t as tr, setLang, applyI18n, startAutoFit, LANGS, NATIVE } from './i18n.js?v=20261222204852';
+import { AudioManager } from './audio.js?v=20261222204852';
 import {
   LINES, MAX_TIER, AURA_COLORS, tierInfo, enemyModel, unitStats, unitHeight,
   buyPrice, winCoins, START_COINS, buildLevel, bossStats, expected, sellValue,
   ELEMENTS, ARENAS, arenaIndex, arenaTwist, unitValue, coinUnits, enemyBudget, freeHelp, mercy,
   LINE_KEYS, MAGE_UNLOCK, TIER_TITLES, TIER_UNLOCK, tierCap, ENEMIES,
   ELEMENT_KEYS, HELL_FROM, FINAL_LEVEL, GUARD_MODEL, ETERNUS, FINAL_RATIO,
-} from './data.js?v=20261222190552';
-import { showWorld, loadWorld, updateWorld } from './worlds.js?v=20261222190552';
-import { menuCamera, menuCast, buildMenu, updateMenu, pokeMenu, closeMenu } from './menu.js?v=20261222190552';
-import { loadCozy, cozyFlying } from './cozy.js?v=20261222190552';
-import { icon, applyIcons } from './icons.js?v=20261222190552';
-import { THEMES, themeIndex, VOID_THEME, isProp, buildProp, ambientParticles, animatedUniforms, lavaMaterial, glowTexture } from './themes.js?v=20261222190552';
+} from './data.js?v=20261222204852';
+import { showWorld, loadWorld, updateWorld } from './worlds.js?v=20261222204852';
+import { menuCamera, menuCast, buildMenu, updateMenu, pokeMenu, closeMenu } from './menu.js?v=20261222204852';
+import { loadCozy, cozyFlying } from './cozy.js?v=20261222204852';
+import { icon, applyIcons } from './icons.js?v=20261222204852';
+import { THEMES, themeIndex, VOID_THEME, ambientParticles, glowTexture } from './themes.js?v=20261222204852';
 
 // ============================================================ Helpers
 const $ = (id) => document.getElementById(id);
@@ -110,7 +108,7 @@ let hintsOff = false; // demo/trailer mode
 // Final boss mode (Playgama only for now): hell from level 100, Voidlord Eternus at 150
 const FINAL = !!platform.finalBoss;
 const isFinalLevel = (l) => FINAL && l === FINAL_LEVEL;
-const tIdx = (l) => (isFinalLevel(l) ? VOID_THEME : themeIndex(l));
+const tIdx = themeIndex;
 
 // ============================================================ Renderer
 const canvas = $('game');
@@ -131,7 +129,7 @@ const camBase = new THREE.Vector3();
 const camLook = new THREE.Vector3();
 let camZoom = null; // { pos, look, k }
 
-// Sky dome (gradient, optional stars) and a moon for night arenas
+// Sky dome (gradient, optional stars)
 const skyMat = new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, fog: false,
   uniforms: { top: { value: new THREE.Color(0x3fa9ff) }, mid: { value: new THREE.Color(0xa8e2ff) }, bottom: { value: new THREE.Color(0xe9f8ff) }, stars: { value: 0 }, uTime: { value: 0 } },
@@ -149,17 +147,6 @@ const skyMat = new THREE.ShaderMaterial({
     }`,
 });
 scene.add(new THREE.Mesh(new THREE.SphereGeometry(300, 32, 16), skyMat));
-const moon = new THREE.Group();
-{
-  const disc = new THREE.Mesh(new THREE.CircleGeometry(9, 32), new THREE.MeshBasicMaterial({ color: 0xfff4d6, fog: false }));
-  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xfff0d0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.6, fog: false }));
-  halo.scale.setScalar(55);
-  moon.add(halo, disc);
-  moon.position.set(-90, 95, -230);
-  moon.lookAt(0, 0, 0);
-  moon.visible = false;
-  scene.add(moon);
-}
 
 // Lights
 const hemi = new THREE.HemisphereLight(0xe4f4ff, 0x7a8f4c, 1.5);
@@ -217,15 +204,12 @@ function resize() {
 }
 
 // ============================================================ Asset loading
-const loader = new GLTFLoader();
-loader.setMeshoptDecoder(MeshoptDecoder);
 const templates = new Map(); // name -> Promise<{ scene, animations, info }>
 
+// The characters are small files of our own format
 function loadModel(path) {
   if (templates.has(path)) return templates.get(path);
-  // The characters are small files of our own format
-  const source = path.startsWith('cozy:') ? loadCozy(path.slice(5)) : loader.loadAsync(path);
-  const p = source.then((g) => {
+  const p = loadCozy(path).then((g) => {
     g.scene.traverse((o) => {
       if (o.isMesh) {
         if (!o.userData.keepShadow) { o.castShadow = true; o.receiveShadow = true; }
@@ -244,22 +228,15 @@ function loadModel(path) {
   templates.set(path, p);
   return p;
 }
-const monsterPath = (name) => `cozy:${name}`;
-const envPath = (name) => `assets/models/env/${name}.glb`;
+const monsterPath = (name) => name;
 
-async function envObject(name, height, opts = {}) {
-  const t = await loadModel(envPath(name));
-  // Models with a skeleton (only the chests) need a skeleton-aware copy, or they stay tied to the original's bones
-  let skinned = false;
-  t.scene.traverse((o) => { if (o.isSkinnedMesh) skinned = true; });
-  const obj = skinned ? cloneSkinned(t.scene) : t.scene.clone(true);
-  if (skinned) obj.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
-  const s = height / t.size.y;
-  const g = new THREE.Group();
+// A thing that only stands there (the treasure chest)
+async function propObject(name, height) {
+  const t = await loadModel(name), obj = cloneSkinned(t.scene), s = height / t.size.y, g = new THREE.Group();
+  obj.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
   obj.scale.setScalar(s);
   obj.position.set(-t.center.x * s, -t.minY * s, -t.center.z * s);
   g.add(obj);
-  if (opts.noShadow) g.traverse((o) => { if (o.isMesh) { o.castShadow = false; } });
   return g;
 }
 
@@ -267,8 +244,6 @@ async function envObject(name, height, opts = {}) {
 const arena = new THREE.Group();
 scene.add(arena);
 const cellMarkers = { player: [], enemy: [] };
-const clouds = [];
-const tileMaterials = [];
 
 // The squares of the board (every arena)
 function buildMarkers() {
@@ -293,169 +268,13 @@ function buildMarkers() {
   }
 }
 
-// The old floating island: only the Void Throne (level 150) still uses it, so its files load only there
-let oldIsland = null;
-function needOldIsland() { if (!oldIsland) { oldIsland = buildArena(); oldIsland.catch(() => { oldIsland = null; }); } return oldIsland; }
-async function buildArena() {
-  const cube = await loadModel(envPath('pf_Cube_Grass_Center'));
-  // Prepare two tints for a checkerboard look
-  const baseMats = [];
-  cube.scene.traverse((o) => { if (o.isMesh) baseMats.push(o.material); });
-  const tintA = new Map(), tintB = new Map();
-  for (const m of baseMats) {
-    const a = m.clone(); const b = m.clone();
-    b.color.multiplyScalar(0.9);
-    b.userData.factor = 0.9;
-    tintA.set(m, a); tintB.set(m, b);
-    tileMaterials.push(a, b);
-  }
-  const s = TILE / cube.size.x;
-  const addCube = (x, z, alt, y = -1, receiveOnly = false) => {
-    const o = cube.scene.clone(true);
-    const sy = s / K; // wider tiles, same height, so the floor top stays at y = 0
-    o.scale.set(s, sy, s);
-    o.position.set(x - cube.center.x * s, y - cube.center.y * sy, z - cube.center.z * s);
-    o.traverse((m) => {
-      if (m.isMesh) {
-        m.material = (alt ? tintB : tintA).get(m.material) || m.material;
-        m.castShadow = !receiveOnly;
-        m.receiveShadow = true;
-      }
-    });
-    arena.add(o);
-  };
-  // Main field 7 x 10 tiles (board + one ring)
-  for (let cx = -3; cx <= 3; cx++) {
-    for (let cz = -5; cz <= 4; cz++) {
-      const x = cx * TILE, z = cz * TILE + K;
-      addCube(x, z, (cx + cz) % 2 !== 0, -1, true);
-    }
-  }
-  // Second layer below, slightly smaller, for thickness
-  for (let cx = -2; cx <= 2; cx++) for (let cz = -4; cz <= 3; cz++) addCube(cx * TILE, cz * TILE + K, false, -3, true);
-
-  // Floating rock underneath
-  const rockT = await loadModel(envPath('pf_RockPlatforms_Large'));
-  const rock = rockT.scene.clone(true);
-  const rs = 2.3 * K;
-  rock.scale.set(rs, rs * 1.4, rs * 2.0);
-  rock.rotation.x = Math.PI;
-  rock.position.set(-rockT.center.x * rs, -3.6, -rockT.center.z * rs * 2.0 + 0.5);
-  arena.add(rock);
-
-  // Enemy castle on its own floating island behind the arena
-  const castleIsland = new THREE.Group();
-  const isl = rockT.scene.clone(true);
-  isl.scale.set(1.1, 1.3, 1.1);
-  isl.rotation.x = Math.PI;
-  isl.position.set(-rockT.center.x * 1.1, -0.2, -rockT.center.z * 1.1);
-  castleIsland.add(isl);
-  const tower = await envObject('pf_Tower', 9);
-  tower.position.y = 0.2;
-  castleIsland.add(tower);
-  castleIsland.position.set(0, -2, -22 * K);
-  envRoot.add(castleIsland);
-
-  // Distant floating islands with trees
-  const addIsland = async (x, y, z, s2, tree) => {
-    const g = new THREE.Group();
-    const r = rockT.scene.clone(true);
-    r.scale.setScalar(s2);
-    r.rotation.x = Math.PI;
-    r.position.set(-rockT.center.x * s2, 0, -rockT.center.z * s2);
-    g.add(r);
-    if (tree) { const t = await envObject(tree, 4 * s2 * 0.6); t.position.y = 0.1; g.add(t); }
-    g.position.set(x, y, z);
-    envRoot.add(g);
-    clouds.push({ obj: g, base: y, speed: 0, bob: rand(0, TAU) });
-  };
-  await Promise.all([
-    addIsland(-26, -5, -18, 0.9, 'pf_Tree_Fruit'),
-    addIsland(28, -8, -6, 0.7, 'n_Pine_1'),
-    addIsland(-22, -12, 14, 0.6, null),
-    addIsland(20, -3, -34, 0.8, 'pf_Tree'),
-  ]);
-
-  // Clouds drifting around and below the island
-  const cloudNames = ['pf_Cloud_1', 'pf_Cloud_2', 'pf_Cloud_3'];
-  for (let i = 0; i < 12; i++) {
-    const c = await envObject(pick(cloudNames), rand(1.6, 3), { noShadow: true });
-    c.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.setRGB(1, 1, 1); o.material.userData.skip = true; cloudMats.push(o.material); o.receiveShadow = false; } });
-    const below = i < 7;
-    c.position.set(rand(-45, 45), below ? rand(-18, -9) : rand(4, 10), below ? rand(-40, 10) : rand(-60, -30));
-    if (below && Math.abs(c.position.x) < 12) c.position.x += Math.sign(c.position.x || 1) * 14;
-    c.scale.multiplyScalar(rand(1, 1.8));
-    envRoot.add(c);
-    clouds.push({ obj: c, base: c.position.y, speed: rand(0.4, 1.1), bob: rand(0, TAU) });
-  }
-}
-
 // ============================================================ Arena themes
-const envRoot = new THREE.Group();
-scene.add(envRoot);
-const decorGroup = new THREE.Group();
-scene.add(decorGroup);
-const cloudMats = [];
 let themeNow = -1;
-let emberSources = [];
-const floatProps = [];
-// Lava sea far below the island (Magma Core)
-const lavaSeaU = { uTime: { value: 0 } };
-animatedUniforms.push(lavaSeaU);
-const lavaSea = new THREE.Mesh(new THREE.PlaneGeometry(700, 700), lavaMaterial(lavaSeaU, true));
-lavaSea.rotation.x = -Math.PI / 2;
-lavaSea.position.y = -34;
-lavaSea.visible = false;
-scene.add(lavaSea);
-
-// Recolor every environment material by name for the current theme
-function recolor(root, theme) {
-  const seen = new Set();
-  root.traverse((o) => {
-    if (!o.isMesh) return;
-    const m = o.material;
-    if (!m || seen.has(m) || !m.color || !m.name || m.userData.skip) return;
-    seen.add(m);
-    if (!m.userData.orig) { m.userData.orig = m.color.clone(); m.userData.origMap = m.map || null; }
-    const rule = theme.recolor[m.name];
-    const hex = Array.isArray(rule) ? rule[0] : rule;
-    if (hex !== undefined) {
-      m.color.setHex(hex).multiplyScalar(m.userData.factor || 1);
-      const flat = (m.name.startsWith('Leaves') && m.userData.origMap) || (Array.isArray(rule) && rule[1] === 'flat');
-      if (flat !== !m.map) { m.map = flat ? null : m.userData.origMap; m.needsUpdate = true; }
-    } else {
-      m.color.copy(m.userData.orig);
-      if (m.map !== m.userData.origMap) { m.map = m.userData.origMap; m.needsUpdate = true; }
-    }
-  });
-}
-
-async function buildDecor(theme) {
-  while (decorGroup.children.length) decorGroup.remove(decorGroup.children[0]);
-  emberSources = [];
-  floatProps.length = 0;
-  await Promise.all(theme.decor.map(async ([name, h, x, z, rot, noShadow]) => {
-    const o = isProp(name) ? buildProp(name, h) : await envObject(name, h, { noShadow: !!noShadow });
-    if (THEMES[themeNow] !== theme) return; // the arena changed while this was loading
-    x *= K; z *= K; // decor moves out with the bigger arena
-    o.position.x = x; o.position.z = z;
-    o.rotation.y = rot === undefined ? rand(0, TAU) : rot;
-    if (o.userData.float) { o.position.y = rand(3, 8); floatProps.push({ obj: o, base: o.position.y, bob: rand(0, TAU) }); }
-    if (name === '@lava') emberSources.push(new THREE.Vector3(x, 0.15, z));
-    if (o.userData.ember) emberSources.push(new THREE.Vector3(x, h * o.userData.ember[1], z));
-    decorGroup.add(o);
-  }));
-}
-
 async function applyTheme(i) {
   if (i === themeNow) return;
   themeNow = i;
   const th = THEMES[i];
-  if (!th.world) { await needOldIsland(); if (themeNow !== i) return; }
-  if (!(await showWorld(scene, th.world || null, () => themeNow === i))) return;
-  const old = !th.world; // arenas that still use the old floating island
-  envRoot.visible = old; decorGroup.visible = old;
-  for (const o of arena.children) if (!o.userData.marker) o.visible = old;
+  if (!(await showWorld(scene, th.world, () => themeNow === i))) return;
   skyMat.uniforms.top.value.setHex(th.sky[0]);
   skyMat.uniforms.mid.value.setHex(th.sky[1]);
   skyMat.uniforms.bottom.value.setHex(th.sky[2]);
@@ -464,14 +283,6 @@ async function applyTheme(i) {
   hemi.color.setHex(th.hemi[0]); hemi.groundColor.setHex(th.hemi[1]); hemi.intensity = th.hemi[2];
   sun.color.setHex(th.sun[0]); sun.intensity = th.sun[1];
   renderer.toneMappingExposure = th.exposure;
-  moon.visible = !!th.moon;
-  if (th.moon) moon.children[1].material.color.setHex(th.moon);
-  lavaSea.visible = !!th.lavaSea;
-  for (const m of cloudMats) m.color.setHex(th.cloud);
-  if (!old) { while (decorGroup.children.length) decorGroup.remove(decorGroup.children[0]); emberSources = []; floatProps.length = 0; return; }
-  recolor(arena, th); recolor(envRoot, th);
-  await buildDecor(th);
-  if (themeNow === i) recolor(decorGroup, th);
 }
 
 // Soft rounded-square texture for cell markers
@@ -2117,7 +1928,7 @@ async function chestSequence(level) {
   state = 'chest';
   showBottom(false);
   for (const u of enemyUnits()) removeUnit(u);
-  const closed = await envObject('p_Chest_Wood', 1.6);
+  const closed = await propObject('X_Chest', 1.75);
   closed.position.set(0, 9, -3); // on the empty enemy side, so big monsters never hide it
   closed.rotation.y = 0;
   scene.add(closed);
@@ -2128,6 +1939,7 @@ async function chestSequence(level) {
     shake = 0.3;
     audio.play('place', { volume: 0.8 });
     $('chestHint').classList.remove('hidden');
+    if (chest) chest.landed = true; // taps count from now on
   });
   camZoom = { pos: new THREE.Vector3(0, 10, 5), look: new THREE.Vector3(0, 0.8, -3), k: 0 };
   tween(0.6, (k) => { if (camZoom) camZoom.k = easeOutCubic(k); });
@@ -2135,7 +1947,7 @@ async function chestSequence(level) {
 }
 
 async function tapChest() {
-  if (!chest || chest.opened) return;
+  if (!chest || chest.opened || !chest.landed) return;
   chest.taps++;
   audio.play('chest_latch', { volume: 0.7 });
   const o = chest.obj;
@@ -2146,7 +1958,7 @@ async function tapChest() {
   $('chestHint').classList.add('hidden');
   await wait(0.25);
   scene.remove(o);
-  const open = await envObject('pf_Chest', 1.7);
+  const open = await propObject('X_ChestOpen', 2.3);
   open.position.copy(o.position);
   scene.add(open);
   popIn({ group: open }, 0.6);
@@ -2247,6 +2059,9 @@ const ENEMY_NAMES = {
   Big_Bunny: 'Hammer Hare', Big_Monkroose: 'Banana Bandit', Big_BlueDemon: 'Blue Imp', Big_Dino: 'Dino Rascal',
   Flying_Hywirl: 'Mean Wasp', Flying_Squidle: 'Squidly', Flying_Tribal: 'Captain Crow', Flying_Ghost_Skull: 'Top-Hat Ghost',
   P_VoidKnight: 'Void Knight', P_Eternus: 'Voidlord Eternus',
+  P_Slime_Candy: 'Cherry Goo', P_Golem_Cookie: 'Cookie Rock', P_Wisp_Candy: 'Cotton Puff', P_Crab: 'Snappy Crab', P_Parrot: 'Pirate Parrot', P_Puffer: 'Spiky Puffer', P_Jelly: 'Jelly Zap',
+  P_Wood: 'Log Guard', P_Blocks: 'Block Knight', P_Balloon: 'Bad Balloon', P_Golem_Gear: 'Gear Rock', P_Bulb: 'Blinky Bulb', P_Slime_Storm: 'Goo Bolt', P_Golem_Storm: 'Thunder Rock', P_Cloud: 'Grumpy Cloud',
+  P_Slime_Moon: 'Moon Goo', P_Wisp_Star: 'Naughty Star', P_Slime_Void: 'Void Goo', P_Golem_Void: 'Void Rock', P_Wisp_Void: 'Void Imp',
 };
 const enemyName = (model) => ENEMY_NAMES[model] || model;
 // Bestiary layout: each arena's creatures and boss, then the wild monsters
@@ -2254,13 +2069,10 @@ function bestiaryGroups() {
   const seen = new Set();
   const groups = ARENAS.map((a, i) => {
     const list = [...a.melee, ...a.ranged].filter((m) => !seen.has(m) && seen.add(m)).map((m) => ({ key: m, model: m, name: enemyName(m) }));
-    list.push({ key: 'boss:' + a.boss.name, model: a.boss.model, name: a.boss.name.split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' '), boss: true });
+    if (FINAL && i === VOID_THEME) list.push({ key: GUARD_MODEL, model: GUARD_MODEL, name: 'Void Knight' }, { key: 'boss:' + ETERNUS.name, model: ETERNUS.model, name: 'Voidlord Eternus', boss: true });
+    else list.push({ key: 'boss:' + a.boss.name, model: a.boss.model, name: a.boss.name.split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' '), boss: true });
     return { title: THEMES[i].name, list };
   });
-  if (FINAL) groups.push({ title: THEMES[VOID_THEME].name, list: [
-    { key: GUARD_MODEL, model: GUARD_MODEL, name: 'Void Knight' },
-    { key: 'boss:' + ETERNUS.name, model: ETERNUS.model, name: 'Voidlord Eternus', boss: true },
-  ] });
   const wild = [];
   for (const t of Object.keys(ENEMIES)) for (const type of ['melee', 'ranged']) for (const m of ENEMIES[t][type]) if (!seen.has(m)) { seen.add(m); wild.push({ key: m, model: m, name: enemyName(m) }); }
   groups.push({ title: t('wild'), list: wild });
@@ -2696,21 +2508,15 @@ function frame() {
     // Bars face the camera
     if (u.hpBar.visible) u.hpBar.quaternion.copy(u.group.quaternion).invert().multiply(camera.quaternion);
   }
-  if (themeNow >= 0 && !lowQuality) ambientParticles(THEMES[themeNow], glow, puff, raw, emberSources);
+  if (themeNow >= 0 && !lowQuality) ambientParticles(THEMES[themeNow], glow, puff, raw);
   if (state === 'menu') updateMenu(raw, elapsed);
   updateWorld(elapsed, raw, lowQuality ? null : puff);
   skyMat.uniforms.uTime.value = elapsed;
-  for (const a of animatedUniforms) a.uTime.value = elapsed;
-  for (const f of floatProps) { f.obj.position.y = f.base + Math.sin(elapsed * 0.6 + f.bob) * 0.8; f.obj.rotation.y += raw * 0.2; }
   glow.update(dt);
   puff.update(dt);
   updateRings(dt);
   updateTweens(raw);
   updateFloaters(raw);
-  for (const c of clouds) {
-    c.obj.position.y = c.base + Math.sin(elapsed * 0.4 + c.bob) * 0.6;
-    if (c.speed) { c.obj.position.x += c.speed * raw; if (c.obj.position.x > 50) c.obj.position.x = -50; }
-  }
   // Camera: base framing, optional zoom, shake
   shake = Math.max(0, shake - raw * 1.8);
   const s = shake * shake * 0.5;

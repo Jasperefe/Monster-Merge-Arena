@@ -1,6 +1,6 @@
 // Loads the finished cozy characters (small files made in the character workshop)
 import * as THREE from 'three';
-import { material, animate } from './cozy-core.js?v=20261222190552';
+import { material, animate } from './cozy-core.js?v=20261222204852';
 
 const lin = new Float32Array(256); { const c = new THREE.Color(); for (let i = 0; i < 256; i++) { c.setRGB(i / 255, 0, 0, THREE.SRGBColorSpace); lin[i] = c.r; } }
 const ONE = new THREE.Matrix4();
@@ -26,7 +26,7 @@ export function decode(buf) {
   return { scene, animations, fit };
 }
 // Every character that exists as a file; f = it flies
-const FLY = 'R1 R2 R3 R4 R5 R6 R7 R8 R9 R10 R11 R12 R13 R14 R15'.split(' ').map((q) => 'C_' + q).concat('P_Bat_Eye P_Bat_Sand P_Bat_Frost P_Wisp_Fire P_Wisp_Crystal P_Pumpkin Flying_Squidle Flying_Ghost_Skull Flying_Tribal Flying_Hywirl B_Sky'.split(' '));
+const FLY = 'R1 R2 R3 R4 R5 R6 R7 R8 R9 R10 R11 R12 R13 R14 R15'.split(' ').map((q) => 'C_' + q).concat('P_Bat_Eye P_Bat_Sand P_Bat_Frost P_Wisp_Fire P_Wisp_Crystal P_Pumpkin Flying_Squidle Flying_Ghost_Skull Flying_Tribal Flying_Hywirl B_Sky P_Wisp_Candy P_Parrot P_Jelly P_Balloon P_Bulb P_Cloud P_Wisp_Star P_Wisp_Void B_Dragon'.split(' '));
 const flySet = new Set(FLY);
 export const cozyFlying = (name) => flySet.has(name);
 export async function loadCozy(name) {

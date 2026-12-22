@@ -1,4 +1,4 @@
-import { t } from './i18n.js?v=20261222190552';
+import { t } from './i18n.js?v=20261222204852';
 // Game data: monster lines, enemy roster, unit stats, economy and level generation.
 
 // ---------------------------------------------------------------- Player merge lines
@@ -154,6 +154,16 @@ export const ARENAS = [
   { element: 'fire', melee: ['P_Golem_Lava', 'P_Slime_Lava'], ranged: ['P_Wisp_Fire'], boss: { model: 'B_Magma', name: 'MAGMA TITAN', element: 'fire' } },
   { element: 'shadow', melee: ['P_Slime_Shadow'], ranged: ['P_Pumpkin', 'P_Bat_Eye'], boss: { model: 'B_Skull', name: 'SKULL WARLORD', element: 'shadow' } },
   { element: 'cosmic', melee: ['P_Golem_Crystal'], ranged: ['P_Wisp_Crystal'], boss: { model: 'B_Sky', name: 'SKY EMPEROR', flying: true, element: 'cosmic' } },
+  { element: 'swift', melee: ['P_Slime_Candy', 'P_Golem_Cookie'], ranged: ['P_Wisp_Candy'], boss: { model: 'B_Gummy', name: 'GUMMY KING', element: 'swift' } },
+  { element: 'fire', melee: ['P_Crab', 'Blob_Fish'], ranged: ['P_Parrot'], boss: { model: 'B_Crab', name: 'CAPTAIN CRAB', element: 'fire' } },
+  { element: 'ice', melee: ['P_Puffer', 'P_Crab'], ranged: ['P_Jelly', 'Flying_Squidle'], boss: { model: 'B_Octopus', name: 'OCTOPUS QUEEN', element: 'ice' } },
+  { element: 'poison', melee: ['P_Wood', 'P_Golem_Moss'], ranged: ['P_Parrot', 'P_Bat_Eye'], boss: { model: 'B_Gorilla', name: 'GORILLA GUARDIAN', element: 'poison' } },
+  { element: 'cosmic', melee: ['P_Blocks'], ranged: ['P_Balloon'], boss: { model: 'B_Teddy', name: 'TEDDY GENERAL', element: 'cosmic' } },
+  { element: 'fire', melee: ['P_Golem_Gear', 'P_Blocks'], ranged: ['P_Bulb'], boss: { model: 'B_Gear', name: 'GEAR GIANT', element: 'fire' } },
+  { element: 'swift', melee: ['P_Slime_Storm', 'P_Golem_Storm'], ranged: ['P_Cloud'], boss: { model: 'B_Dragon', name: 'THUNDER DRAGON', flying: true, element: 'swift' } },
+  { element: 'shadow', melee: ['P_Slime_Moon', 'Big_Bunny'], ranged: ['P_Wisp_Star'], boss: { model: 'B_Rabbit', name: 'MOON RABBIT', element: 'shadow' } },
+  // Levels 141-150: at 150 Voidlord Eternus is the boss where the final boss mode is on
+  { element: 'cosmic', melee: ['P_Slime_Void', 'P_Golem_Void'], ranged: ['P_Wisp_Void'], boss: { model: 'P_VoidKnight', name: 'VOID KNIGHT', element: 'shadow' } },
 ];
 // Shown texts come from i18n.js (the English above stays as a reference)
 for (const k of Object.keys(ELEMENTS)) for (const f of ['name', 'desc', 'short', 'tip']) {
@@ -230,7 +240,7 @@ export function buildLevel(level, budgetIn, opts = {}) {
   const r = rng(level * 7 + 3);
   const isBoss = level % 10 === 0;
   const arena = ARENAS[arenaIndex(level)];
-  const cycle = Math.floor((level - 1) / (10 * ARENAS.length));
+  const cycle = Math.floor((level - 1) / 60); // every 60 levels more enemies have an element
   const inArena = (level - 1) % 10;
   // Share of enemies with an element (none in the first 3 levels)
   const elemShare = hell ? 1 : level <= 3 ? 0 : Math.min(0.8, 0.25 + inArena * 0.06 + cycle * 0.2);
