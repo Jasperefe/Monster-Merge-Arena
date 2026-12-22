@@ -70,6 +70,14 @@ const local = {
   async midgameAd() {},
   sendScore() {},
   isAudioEnabled() { return true; },
+  // Test copy only: the report goes to the browser console, sharing opens the phone's own share window
+  canReport: () => true,
+  report(data) { console.log('[test] problem report', JSON.stringify(data)); return true; },
+  canShare: () => true,
+  async share(text) {
+    if (!navigator.share) return true;
+    try { await navigator.share({ text, url: location.href.split('?')[0] }); return true; } catch { return false; }
+  },
 };
 
 // ---------------------------------------------------------------- CrazyGames (SDK v3)
@@ -410,6 +418,16 @@ const playgama = {
   sendScore(level) { try { this.bridge && this.bridge.platform.sendMessage('level_completed', { level }); } catch {} },
   isAudioEnabled() { try { return this.bridge ? this.bridge.platform.isAudioEnabled !== false : true; } catch { return true; } },
   waitForSdk: true, // nothing loads before the Bridge is ready
+  // Problem reports go to Playgama's own game statistics (no outside server, no typed text: Playgama rules)
+  canReport() { try { return !!(this.bridge && this.bridge.analytics && this.bridge.analytics.send); } catch { return false; } },
+  report(data) {
+    try { this.bridge.analytics.send('problem_report', { ...data, save_read: this.readOk }); return true; } catch { return false; }
+  },
+  // Sharing: only on Playgama's own site and only where it says the share window exists
+  canShare() { try { return !!(this.bridge && this.bridge.platform.id === 'playgama' && this.bridge.social.isShareSupported); } catch { return false; } },
+  async share(text) {
+    try { await this.bridge.social.share({ text, url: 'https://playgama.com/game/monster-merge-arena' }); return true; } catch { return false; }
+  },
   // Optional sign-in (never forced): only shown where the platform supports it
   canSignIn() {
     try { return !!(this.bridge && this.bridge.player.isAuthorizationSupported && !this.bridge.player.isAuthorized); } catch { return false; }

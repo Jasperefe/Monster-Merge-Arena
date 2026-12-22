@@ -10,8 +10,8 @@
 <script>window.PLATFORM = "local";</script>
 <script>window.PLATFORM = window.PLATFORM || 'local';</script>
 <link rel="preload" href="assets/fonts/baloo2.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=20261222130533">
-<link rel="stylesheet" href="css/ui.css?v=20261222130533">
+<link rel="stylesheet" href="css/style.css?v=20261222181347">
+<link rel="stylesheet" href="css/ui.css?v=20261222181347">
 </head>
 <body>
 <canvas id="game"></canvas>
@@ -110,6 +110,7 @@
     <div class="reward"><span class="coin-icon big"></span><span id="winCoins">0</span></div>
     <button id="tripleBtn" class="btn green hidden"><span class="ad-tag">AD</span> <span data-i18n="claim3">CLAIM x3</span></button>
     <button id="claimBtn" class="btn blue" data-i18n="continue">CONTINUE</button>
+    <button id="winShare" class="btn ghost hidden"><i data-ico="share"></i> <span data-i18n="share">SHARE WITH FRIENDS</span></button>
   </div>
 </div>
 
@@ -208,9 +209,23 @@
     <button id="langBtn" class="btn ghost"><i data-ico="globe"></i> <span data-i18n="language">LANGUAGE</span>: <span id="langName">English</span></button>
     <button id="guideBtn" class="btn ghost"><i data-ico="question"></i> <span data-i18n="how_to_play">HOW TO PLAY</span></button>
     <button id="creditsBtn" class="btn ghost" data-i18n="credits">CREDITS</button>
+    <button id="reportBtn" class="btn ghost hidden"><i data-ico="bug"></i> <span data-i18n="report">REPORT A PROBLEM</span></button>
+    <button id="shareBtn" class="btn ghost hidden"><i data-ico="share"></i> <span data-i18n="share">SHARE WITH FRIENDS</span></button>
     <button id="restartLevelBtn" class="btn ghost"><i data-ico="restart"></i> <span data-i18n="restart_level">RESTART LEVEL</span></button>
     <button id="newGameBtn" class="btn ghost danger"><i data-ico="warning"></i> <span data-i18n="new_game">NEW GAME</span></button>
     <button id="settingsClose" class="btn blue" data-i18n="close">CLOSE</button>
+  </div>
+</div>
+
+<!-- Report a problem: tap only, no typing -->
+<div id="report" class="screen">
+  <div class="panel">
+    <div class="ribbon blue" data-i18n="report">REPORT A PROBLEM</div>
+    <p class="r-ask" id="reportAsk" data-i18n="report_ask">What went wrong?</p>
+    <div class="r-list" id="reportList"></div>
+    <p class="r-note" id="reportNote" data-i18n="report_note">Your level and type of device are sent too.</p>
+    <button id="reportSend" class="btn green" data-i18n="send" disabled>SEND</button>
+    <button id="reportClose" class="btn blue" data-i18n="close">CLOSE</button>
   </div>
 </div>
 
@@ -279,6 +294,6 @@
 <script type="importmap">
 { "imports": { "three": "./lib/three/three.module.js", "three/addons/": "./lib/three/addons/" } }
 </script>
-<script type="module" src="js/main.js?v=20261222130533"></script>
+<script type="module" src="js/main.js?v=20261222181347"></script>
 </body>
 </html>

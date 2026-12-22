@@ -27,7 +27,7 @@ export class FaceMat extends THREE.MeshStandardMaterial {
 
 // ---------------------------------------------------------------- Painted textures (drawn once, shared)
 const seeded = (s) => () => ((s = (s * 16807) % 2147483647) / 2147483647);
-const PAINT = {
+export const PAINT = {
   blush(g, w, h, col) { const r = g.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, w * 0.49); r.addColorStop(0, col + 'dd'); r.addColorStop(0.55, col + '99'); r.addColorStop(1, col + '00'); g.fillStyle = r; g.fillRect(0, 0, w, h); },
   oval(g, w, h, col) { const r = g.createRadialGradient(w / 2, h / 2, w * 0.43, w / 2, h / 2, w * 0.49); r.addColorStop(0, col + 'ff'); r.addColorStop(1, col + '00'); g.fillStyle = r; g.fillRect(0, 0, w, h); },
   // mood: sweet | angry | sleepy | glow ; side -1 = left on the picture

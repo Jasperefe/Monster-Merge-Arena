@@ -5,21 +5,21 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { platform, hooks, detectLanguage } from './platform.js?v=20261222130533';
-import { t, t as tr, setLang, applyI18n, startAutoFit, LANGS, NATIVE } from './i18n.js?v=20261222130533';
-import { AudioManager } from './audio.js?v=20261222130533';
+import { platform, hooks, detectLanguage } from './platform.js?v=20261222181347';
+import { t, t as tr, setLang, applyI18n, startAutoFit, LANGS, NATIVE } from './i18n.js?v=20261222181347';
+import { AudioManager } from './audio.js?v=20261222181347';
 import {
   LINES, MAX_TIER, AURA_COLORS, tierInfo, enemyModel, unitStats, unitHeight,
   buyPrice, winCoins, START_COINS, buildLevel, bossStats, expected, sellValue,
   ELEMENTS, ARENAS, arenaIndex, arenaTwist, unitValue, coinUnits, enemyBudget, freeHelp, mercy,
   LINE_KEYS, MAGE_UNLOCK, TIER_TITLES, TIER_UNLOCK, tierCap, ENEMIES,
   ELEMENT_KEYS, HELL_FROM, FINAL_LEVEL, GUARD_MODEL, ETERNUS, FINAL_RATIO,
-} from './data.js?v=20261222130533';
-import { showWorld, loadWorld, updateWorld } from './worlds.js?v=20261222130533';
-import { menuCamera, menuCast, buildMenu, updateMenu, pokeMenu, closeMenu } from './menu.js?v=20261222130533';
-import { loadCozy, cozyFlying } from './cozy.js?v=20261222130533';
-import { icon, applyIcons } from './icons.js?v=20261222130533';
-import { THEMES, themeIndex, VOID_THEME, isProp, buildProp, ambientParticles, animatedUniforms, lavaMaterial, glowTexture } from './themes.js?v=20261222130533';
+} from './data.js?v=20261222181347';
+import { showWorld, loadWorld, updateWorld } from './worlds.js?v=20261222181347';
+import { menuCamera, menuCast, buildMenu, updateMenu, pokeMenu, closeMenu } from './menu.js?v=20261222181347';
+import { loadCozy, cozyFlying } from './cozy.js?v=20261222181347';
+import { icon, applyIcons } from './icons.js?v=20261222181347';
+import { THEMES, themeIndex, VOID_THEME, isProp, buildProp, ambientParticles, animatedUniforms, lavaMaterial, glowTexture } from './themes.js?v=20261222181347';
 
 // ============================================================ Helpers
 const $ = (id) => document.getElementById(id);
@@ -1997,6 +1997,7 @@ async function endBattle(won, loseText) {
     $('tripleBtn').classList.toggle('hidden', !platform.hasRewarded);
     pendingReward = coins;
     endHero('winHero');
+    offerShare();
     showScreen('win', true);
     platform.happyTime();
   } else {
@@ -2481,6 +2482,66 @@ click('menuLang', () => openLangPick());
 click('menuGuide', () => openGuide());
 addEventListener('pointerdown', (e) => { if (state === 'menu' && e.target === canvas && pokeMenu(e.clientX, e.clientY, camera, innerWidth, innerHeight)) { audio.unlock(); audio.play('pickup', { volume: 0.5 }); } });
 click('langBtn', async () => { showScreen('settings', false); await openLangPick(); showScreen('settings', true); });
+// ---------- Report a problem (Settings): the player taps what is wrong, nothing is typed ----------
+const PROBLEMS = ['froze', 'slow', 'progress', 'sound', 'ads', 'other'];
+let problem = null;
+const reported = {}; // one report per kind and visit
+function openReport() {
+  problem = null;
+  $('reportAsk').textContent = t('report_ask');
+  $('reportNote').textContent = t('report_note');
+  $('report').classList.remove('sent');
+  $('reportSend').disabled = true;
+  const list = $('reportList');
+  list.innerHTML = '';
+  for (const id of PROBLEMS) {
+    const b = document.createElement('button');
+    b.className = 'btn ghost';
+    b.textContent = t('r_' + id);
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      audio.play('click', { volume: 0.6 });
+      problem = id;
+      for (const o of list.children) o.classList.toggle('on', o === b);
+      $('reportSend').disabled = false;
+    });
+    list.appendChild(b);
+  }
+  showScreen('settings', false); showScreen('report', true);
+}
+function sendReport() {
+  if (!problem) return;
+  if (!reported[problem]) {
+    const w = innerWidth, h = innerHeight, small = Math.min(w, h);
+    const ua = navigator.userAgent;
+    const ok = platform.report({
+      problem, level: save.level, screen_mode: w > h ? 'wide' : 'tall',
+      device: !isMobile ? 'computer' : small >= 600 ? 'tablet' : 'phone',
+      system: /android/i.test(ua) ? 'android' : /iphone|ipad|ipod/i.test(ua) || (/mac/i.test(ua) && isMobile) ? 'ios' : /windows/i.test(ua) ? 'windows' : /mac/i.test(ua) ? 'mac' : 'other',
+      low_quality: lowQuality, sound_on: !!save.sfx, music_on: !!save.music, language: currentLang(), game_version: window.GAME_VERSION || 'test',
+    });
+    if (ok) reported[problem] = 1;
+  }
+  $('report').classList.add('sent');
+  $('reportAsk').textContent = t('report_thanks');
+}
+click('reportBtn', () => openReport());
+click('reportSend', () => sendReport());
+click('reportClose', () => { showScreen('report', false); showScreen('settings', true); });
+// ---------- Share: always in Settings; after a win only at level 5, 15 and 25, and never again once shared ----------
+function offerShare() {
+  const show = save.level % 10 === 5 && !save.shared && (save.shareAsked || 0) < 3 && platform.canShare && platform.canShare();
+  if (show) save.shareAsked = (save.shareAsked || 0) + 1;
+  $('winShare').classList.toggle('hidden', !show);
+}
+async function doShare() {
+  const ok = await platform.share(t('share_text'));
+  if (!ok) return;
+  save.shared = 1; persist();
+  $('winShare').classList.add('hidden');
+}
+click('shareBtn', () => doShare());
+click('winShare', () => doShare());
 click('guideBtn', async () => { showScreen('settings', false); await openGuide(); setPaused(false); });
 click('guideNext', () => { if (guidePage < guidePages.length - 1) { guidePage++; renderGuide(); } else closeGuide(); });
 click('guideBack', () => { if (guidePage > 0) { guidePage--; renderGuide(); } });
@@ -2729,6 +2790,8 @@ async function boot() {
   document.documentElement.lang = LANGS.includes(save.lang || detectLanguage()) ? (save.lang || detectLanguage()) : 'en';
   platform.gameReady();
   updateSignIn();
+  $('reportBtn').classList.toggle('hidden', !(platform.canReport && platform.canReport()));
+  $('shareBtn').classList.toggle('hidden', !(platform.canShare && platform.canShare()));
   $('langName').textContent = NATIVE[currentLang()] || NATIVE.en;
   const audioJob = audio.load('music_prep', 'assets/audio/music_prep.mp3').then(() => setMusic());
   await startScreen();
