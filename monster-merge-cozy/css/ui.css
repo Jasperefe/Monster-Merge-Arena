@@ -10,6 +10,7 @@
   --gloss: inset 0 3px 0 rgba(255,255,255,.55), inset 0 -4px 0 rgba(90,40,20,.13);
 }
 button, .panel, .hint, .dmg { font-family: var(--font); }
+img { pointer-events: none; -webkit-user-drag: none; -webkit-touch-callout: none; }
 /* White letters with a warm outline, readable on every arena */
 .ribbon, .level-title, .banner, .fight-btn, .btn:not(.ghost), .buy-btn, .reward, .coins, .power b, .power small, .boss-name, .chest-hint, .dmg, .play-btn, .sell-bin, .arena-intro b {
   text-shadow: none; -webkit-text-stroke: .16em var(--o, #6b3d2e); paint-order: stroke fill; stroke-linejoin: round;
@@ -168,3 +169,7 @@ button, .panel, .hint, .dmg { font-family: var(--font); }
 @media (prefers-reduced-motion: reduce) { #win::before, #newMon::before, #chestWin::before, .play-btn, .fight-btn, .load-friends { animation: none; } }
 .short-land .bottom-row { align-items: end; } .short-land .fight-btn { grid-row: 1 / 3; align-self: end; } .short-land .buy-btn { min-height: 56px; }
 .short-land .buy-btn.mage { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 136px); }
+/* very small phones */
+@media (max-width: 350px) { #top { padding-left: 6px; padding-right: 6px; } .top-right { gap: 5px; } .round-btn { width: 36px; height: 36px; font-size: 16px; border-radius: 13px; } .level-title { font-size: 16px; padding: 1px 9px 0; } .road { gap: 2px; padding: 8px 6px 4px; } .road i { width: 7px; height: 7px; } .road i.chest, .road i.chest.done { width: 14px; height: 14px; } .road i.chest .ico { width: 14px; height: 14px; } .road i.boss { width: 17px; height: 17px; } .road i.boss .ico { width: 11px; height: 11px; } .coins { font-size: 14px; padding: 2px 7px 0 4px; gap: 3px; } .coins .coin-icon { width: 17px; height: 17px; } }
+@media (max-height: 540px) and (orientation: portrait) { #settings .panel { padding-top: 28px; gap: 6px; } #settings .btn { font-size: 15px; padding: 4px 10px 2px; } }
+.short-land #settings .panel { gap: 6px; } .short-land #settings .btn { font-size: 14px; padding: 5px 10px 3px; }

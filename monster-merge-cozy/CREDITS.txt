@@ -7,7 +7,7 @@ Game design & code
 MONSTERS
   Made for this game
 
-3D ARENA MODELS (all by Quaternius - quaternius.com - CC0 1.0 public domain)
+SOME ARENA PROPS: the arenas from level 31 up and the treasure chests (all by Quaternius - quaternius.com - CC0 1.0 public domain)
   Ultimate Platformer Pack (grass tiles, trees, clouds, tower, chest, coins)
   Stylized Nature MegaKit (trees, bushes, flowers, rocks)
   Fantasy Props MegaKit (banners, barrels, crates, torches, chest)

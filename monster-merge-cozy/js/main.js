@@ -5,21 +5,21 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { platform, hooks, detectLanguage } from './platform.js?v=20261222124540';
-import { t, t as tr, setLang, applyI18n, startAutoFit, LANGS, NATIVE } from './i18n.js?v=20261222124540';
-import { AudioManager } from './audio.js?v=20261222124540';
+import { platform, hooks, detectLanguage } from './platform.js?v=20261222130533';
+import { t, t as tr, setLang, applyI18n, startAutoFit, LANGS, NATIVE } from './i18n.js?v=20261222130533';
+import { AudioManager } from './audio.js?v=20261222130533';
 import {
   LINES, MAX_TIER, AURA_COLORS, tierInfo, enemyModel, unitStats, unitHeight,
   buyPrice, winCoins, START_COINS, buildLevel, bossStats, expected, sellValue,
   ELEMENTS, ARENAS, arenaIndex, arenaTwist, unitValue, coinUnits, enemyBudget, freeHelp, mercy,
   LINE_KEYS, MAGE_UNLOCK, TIER_TITLES, TIER_UNLOCK, tierCap, ENEMIES,
   ELEMENT_KEYS, HELL_FROM, FINAL_LEVEL, GUARD_MODEL, ETERNUS, FINAL_RATIO,
-} from './data.js?v=20261222124540';
-import { showWorld, loadWorld, updateWorld } from './worlds.js?v=20261222124540';
-import { menuCamera, menuCast, buildMenu, updateMenu, pokeMenu, closeMenu } from './menu.js?v=20261222124540';
-import { loadCozy, cozyFlying } from './cozy.js?v=20261222124540';
-import { icon, applyIcons } from './icons.js?v=20261222124540';
-import { THEMES, themeIndex, VOID_THEME, isProp, buildProp, ambientParticles, animatedUniforms, lavaMaterial, glowTexture } from './themes.js?v=20261222124540';
+} from './data.js?v=20261222130533';
+import { showWorld, loadWorld, updateWorld } from './worlds.js?v=20261222130533';
+import { menuCamera, menuCast, buildMenu, updateMenu, pokeMenu, closeMenu } from './menu.js?v=20261222130533';
+import { loadCozy, cozyFlying } from './cozy.js?v=20261222130533';
+import { icon, applyIcons } from './icons.js?v=20261222130533';
+import { THEMES, themeIndex, VOID_THEME, isProp, buildProp, ambientParticles, animatedUniforms, lavaMaterial, glowTexture } from './themes.js?v=20261222130533';
 
 // ============================================================ Helpers
 const $ = (id) => document.getElementById(id);
@@ -2015,8 +2015,11 @@ async function endBattle(won, loseText) {
     }
     endHero('loseHero');
     pendingReward = coins;
-    // One comeback offer per defeat: retry with a bonus monster
-    $('bonusBtn').classList.toggle('hidden', !platform.hasRewarded);
+    // Comeback offer (ad) only on the 1st, 3rd, 5th... defeat: never after every defeat (Playgama rule 2.2.4).
+    // On the 2nd, 4th... a friend comes for free anyway (freeHelp), and the card says so
+    const friendComes = !!freeHelp(false, save.level, (save.foe && save.foe.level === save.level ? save.foe.losses : 0) + 1);
+    $('bonusBtn').classList.toggle('hidden', !platform.hasRewarded || friendComes);
+    if (friendComes) $('loseTip').textContent = t('free_help');
     showScreen('lose', true);
   }
 }
