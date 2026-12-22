@@ -3,6 +3,7 @@
 
 const SAVE_KEY = 'mma_save_cozy';
 
+const READ_FAILED = Symbol('read failed');
 function withTimeout(promise, ms, fallback) {
   return Promise.race([promise, new Promise((r) => setTimeout(() => r(fallback), ms))]);
 }
@@ -315,11 +316,26 @@ const playgama = {
   // and not written too often: saves are batched and flushed when the page hides.
   async loadData() {
     if (!this.bridge) return null;
+    // Slow or failing storage must never look like "new player": try 3 times, and until a read works nothing is written
+    for (const ms of [6000, 6000, 8000]) {
+      const d = await this.readSave(ms);
+      if (d !== READ_FAILED) { this.readOk = true; this.keepBackup(d); return d; }
+    }
+    return null;
+  },
+  readOk: false,
+  async readSave(ms) {
     try {
-      const d = await withTimeout(this.bridge.storage.get(SAVE_KEY), 5000, null);
+      const d = await withTimeout(this.bridge.storage.get(SAVE_KEY), ms, READ_FAILED);
+      if (d === READ_FAILED) return READ_FAILED;
       const obj = typeof d === 'string' ? JSON.parse(d) : d;
       return obj && obj.level ? obj : null;
-    } catch { return null; }
+    } catch { return READ_FAILED; }
+  },
+  // One safety copy of the progress as it was before this version
+  keepBackup(obj) {
+    if (!obj || obj.cozy) return;
+    try { this.bridge.storage.set(SAVE_KEY + '_before_cozy', JSON.stringify(obj)).catch(() => {}); } catch {}
   },
   saveTimer: null,
   pendingSave: null,
@@ -338,8 +354,19 @@ const playgama = {
   flushSave() {
     clearTimeout(this.saveTimer); this.saveTimer = null;
     if (!this.bridge || this.pendingSave === null) return;
+    if (!this.readOk) { this.checkThenSave(); return; }
     const data = this.pendingSave; this.pendingSave = null;
     try { this.bridge.storage.set(SAVE_KEY, data).catch(() => {}); } catch {}
+  },
+  // The save could not be read at the start: read again first, and never write over progress that is further along
+  async checkThenSave() {
+    if (this.checking || this.locked) return;
+    this.checking = true;
+    const old = await this.readSave(8000);
+    this.checking = false;
+    if (old === READ_FAILED) return; // try again with the next save
+    if (old && old.level >= JSON.parse(this.pendingSave || '{"level":0}').level) { this.locked = true; this.pendingSave = null; return; }
+    this.readOk = true; this.flushSave();
   },
   // Wraps a Bridge ad call into a promise; resolves true only when a rewarded ad paid out
   showAd(kind, placement) {

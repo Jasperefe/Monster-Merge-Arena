@@ -2,8 +2,8 @@
 // The arena changes every 10 levels and cycles after the last theme.
 
 import * as THREE from 'three';
-import { t } from './i18n.js?v=20261222121254';
-import { buildPumpkinHead, snowmanProp } from './creatures.js?v=20261222121254';
+import { t } from './i18n.js?v=20261222124540';
+import { buildPumpkinHead, snowmanProp } from './creatures.js?v=20261222124540';
 
 const TAU = Math.PI * 2;
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -33,7 +33,7 @@ export const THEMES = [
   },
   {
     id: 'desert', world: 'desert', name: 'SUNSET DUNES',
-    sky: [0x4f9ee0, 0xffcf8a, 0xffe6c4], stars: 0, fog: 0xf3d2a0,
+    sky: [0x86caff, 0xfff0d8, 0xfff0d8], stars: 0, fog: 0xf3d2a0,
     hemi: [0xfff1d8, 0xc9a066, 1.55], sun: [0xffdcaa, 2.8], exposure: 1.05,
     cloud: 0xfff2de,
     recolor: { Green_Light: 0xe8c47e, Dirt_1: 0xb87a40, Rock: 0xb8743e, Green: 0x8a8a3c, Leaves_Pine: 0xa0a060 },

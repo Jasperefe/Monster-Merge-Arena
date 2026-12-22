@@ -1,6 +1,6 @@
 // Loads the finished cozy characters (small files made in the character workshop)
 import * as THREE from 'three';
-import { material, animate } from './cozy-core.js?v=20261222121254';
+import { material, animate } from './cozy-core.js?v=20261222124540';
 
 const lin = new Float32Array(256); { const c = new THREE.Color(); for (let i = 0; i < 256; i++) { c.setRGB(i / 255, 0, 0, THREE.SRGBColorSpace); lin[i] = c.r; } }
 const ONE = new THREE.Matrix4();

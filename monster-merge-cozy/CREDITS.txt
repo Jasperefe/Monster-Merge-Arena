@@ -12,6 +12,9 @@ MONSTERS
   Stylized Nature MegaKit (trees, bushes, flowers, rocks)
   Fantasy Props MegaKit (banners, barrels, crates, torches, chest)
 
+FONT
+  Baloo 2 - Ek Type - SIL Open Font License 1.1 (assets/fonts/OFL.txt)
+
 SOUND EFFECTS (Kenney - www.kenney.nl - CC0 1.0)
   Impact Sounds, RPG Audio, Interface Sounds
 

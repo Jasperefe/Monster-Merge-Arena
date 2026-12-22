@@ -5,20 +5,21 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { platform, hooks, detectLanguage } from './platform.js?v=20261222121254';
-import { t, t as tr, setLang, applyI18n, startAutoFit, LANGS, NATIVE } from './i18n.js?v=20261222121254';
-import { AudioManager } from './audio.js?v=20261222121254';
+import { platform, hooks, detectLanguage } from './platform.js?v=20261222124540';
+import { t, t as tr, setLang, applyI18n, startAutoFit, LANGS, NATIVE } from './i18n.js?v=20261222124540';
+import { AudioManager } from './audio.js?v=20261222124540';
 import {
   LINES, MAX_TIER, AURA_COLORS, tierInfo, enemyModel, unitStats, unitHeight,
   buyPrice, winCoins, START_COINS, buildLevel, bossStats, expected, sellValue,
   ELEMENTS, ARENAS, arenaIndex, arenaTwist, unitValue, coinUnits, enemyBudget, freeHelp, mercy,
   LINE_KEYS, MAGE_UNLOCK, TIER_TITLES, TIER_UNLOCK, tierCap, ENEMIES,
   ELEMENT_KEYS, HELL_FROM, FINAL_LEVEL, GUARD_MODEL, ETERNUS, FINAL_RATIO,
-} from './data.js?v=20261222121254';
-import { showWorld, loadWorld, updateWorld } from './worlds.js?v=20261222121254';
-import { loadCozy, cozyFlying } from './cozy.js?v=20261222121254';
-import { icon, applyIcons } from './icons.js?v=20261222121254';
-import { THEMES, themeIndex, VOID_THEME, isProp, buildProp, ambientParticles, animatedUniforms, lavaMaterial, glowTexture } from './themes.js?v=20261222121254';
+} from './data.js?v=20261222124540';
+import { showWorld, loadWorld, updateWorld } from './worlds.js?v=20261222124540';
+import { menuCamera, menuCast, buildMenu, updateMenu, pokeMenu, closeMenu } from './menu.js?v=20261222124540';
+import { loadCozy, cozyFlying } from './cozy.js?v=20261222124540';
+import { icon, applyIcons } from './icons.js?v=20261222124540';
+import { THEMES, themeIndex, VOID_THEME, isProp, buildProp, ambientParticles, animatedUniforms, lavaMaterial, glowTexture } from './themes.js?v=20261222124540';
 
 // ============================================================ Helpers
 const $ = (id) => document.getElementById(id);
@@ -93,7 +94,7 @@ const save = {
   guideSeen: false, elemSeen: {},
   hellSeen: false, legend: false, // final boss mode (Playgama)
 };
-let state = 'loading'; // loading | prep | battle | result | chest
+let state = 'loading'; // loading | menu | prep | battle | result | chest
 let paused = false; // Settings menu open
 let sysPaused = false; // paused by the platform (Playgama/YouTube pause events)
 let adSince = 0;
@@ -212,6 +213,7 @@ function resize() {
   fits(best.target, best.d);
   camBase.copy(camera.position);
   camLook.copy(best.target);
+  if (state === 'menu' && camZoom && menuDone) { const m = menuCamera(camera.aspect); camZoom.pos.copy(m.pos); camZoom.look.copy(m.look); }
 }
 
 // ============================================================ Asset loading
@@ -962,9 +964,13 @@ function preloadPlayerTiers() {
 // ============================================================ Level flow
 // The enemy army is sized once per level from your army and coins, then kept for retries
 function foeBudget() {
+  if (save.foeOld) {
+    const old = save.foeOld, army = save.board.reduce((n, b) => n + unitValue(b.tier), 0); delete save.foeOld;
+    save.foe = { ...old, v: 2, budget: Math.min(old.budget, enemyBudget(save.level, army, coinUnits(save.coins, save.buys), FINAL)) };
+  }
   if (!save.foe || save.foe.level !== save.level) {
     const army = save.board.reduce((n, b) => n + unitValue(b.tier), 0);
-    save.foe = { level: save.level, budget: enemyBudget(save.level, army, coinUnits(save.coins, save.buys), FINAL), losses: 0 };
+    save.foe = { v: 2, level: save.level, budget: enemyBudget(save.level, army, coinUnits(save.coins, save.buys), FINAL), losses: 0 };
   }
   return Math.max(2, Math.round(save.foe.budget * mercy(save.foe.losses, save.level, FINAL)));
 }
@@ -1191,7 +1197,7 @@ function updateLevelUI() {
   for (let l = start; l < start + 10; l++) {
     const i = document.createElement('i');
     if (l % 10 === 0) { i.className = isFinalLevel(l) ? 'boss final' : 'boss'; i.innerHTML = icon('skull'); }
-    else if (l % 5 === 0) i.className = 'chest';
+    else if (l % 5 === 0) { i.className = 'chest'; i.innerHTML = icon('chest'); }
     if (l < save.level) i.classList.add('done');
     if (l === save.level) i.classList.add('now');
     road.appendChild(i);
@@ -1199,6 +1205,17 @@ function updateLevelUI() {
   updateShopUI();
 }
 
+let facesDone = 0;
+function buyFaces() { // the friend you get, on its button
+  for (const [id, line, bit] of [['faceMelee', 'melee', 1], ['faceRanged', 'ranged', 2], ['faceMage', 'mage', 4]]) {
+    if (facesDone & bit || (line === 'mage' && save.level < MAGE_UNLOCK)) continue;
+    facesDone |= bit; thumbnail(tierInfo(line, 1).model).then((u) => { $(id).src = u; }).catch(() => { facesDone &= ~bit; });
+  }
+}
+function endHero(id) { // your strongest friend on the win / lose card
+  const b = (battleBoard || []).slice().sort((x, y) => y.tier - x.tier)[0]; if (!b) return;
+  thumbnail(tierInfo(b.type, b.tier).model, AURA_COLORS[b.tier]).then((u) => { $(id).src = u; }).catch(() => {});
+}
 function updateShopUI() {
   $('coinNum').textContent = formatNum(save.coins);
   const pm = buyPrice(save.buys.melee), pr = buyPrice(save.buys.ranged), pg = buyPrice(save.buys.mage || 0);
@@ -1211,6 +1228,7 @@ function updateShopUI() {
   $('buyMage').classList.toggle('hidden', save.level < MAGE_UNLOCK);
   $('buyMage').classList.toggle('poor', save.coins < pg || full);
   $('buyMage').classList.toggle('new', save.level >= MAGE_UNLOCK && !(save.discovered.mage > 0));
+  buyFaces();
   $('freeBtn').classList.toggle('hidden', !platform.hasRewarded || full || save.freeUsedLevel === save.level || state !== 'prep');
 }
 
@@ -1978,6 +1996,7 @@ async function endBattle(won, loseText) {
     $('winCoins').textContent = formatNum(coins);
     $('tripleBtn').classList.toggle('hidden', !platform.hasRewarded);
     pendingReward = coins;
+    endHero('winHero');
     showScreen('win', true);
     platform.happyTime();
   } else {
@@ -1994,6 +2013,7 @@ async function endBattle(won, loseText) {
       save.tips = { ...(save.tips || {}), lose: 1 };
       $('loseTip').textContent = t('first_lose');
     }
+    endHero('loseHero');
     pendingReward = coins;
     // One comeback offer per defeat: retry with a bonus monster
     $('bonusBtn').classList.toggle('hidden', !platform.hasRewarded);
@@ -2448,9 +2468,15 @@ function chooseLang(code) {
   applyI18n();
   applySettings(); // SOUND / MUSIC labels
   $('langName').textContent = NATIVE[code];
+  if (state === 'menu') menuText();
   showScreen('langPick', false);
   if (langDone) { const d = langDone; langDone = null; d(); }
 }
+click('playBtn', () => { if (menuDone) { const d = menuDone; menuDone = null; d(); } });
+click('menuBook', () => openBook());
+click('menuLang', () => openLangPick());
+click('menuGuide', () => openGuide());
+addEventListener('pointerdown', (e) => { if (state === 'menu' && e.target === canvas && pokeMenu(e.clientX, e.clientY, camera, innerWidth, innerHeight)) { audio.unlock(); audio.play('pickup', { volume: 0.5 }); } });
 click('langBtn', async () => { showScreen('settings', false); await openLangPick(); showScreen('settings', true); });
 click('guideBtn', async () => { showScreen('settings', false); await openGuide(); setPaused(false); });
 click('guideNext', () => { if (guidePage < guidePages.length - 1) { guidePage++; renderGuide(); } else closeGuide(); });
@@ -2597,6 +2623,7 @@ function frame() {
     if (u.hpBar.visible) u.hpBar.quaternion.copy(u.group.quaternion).invert().multiply(camera.quaternion);
   }
   if (themeNow >= 0 && !lowQuality) ambientParticles(THEMES[themeNow], glow, puff, raw, emberSources);
+  if (state === 'menu') updateMenu(raw, elapsed);
   updateWorld(elapsed, raw, lowQuality ? null : puff);
   skyMat.uniforms.uTime.value = elapsed;
   for (const a of animatedUniforms) a.uTime.value = elapsed;
@@ -2663,6 +2690,9 @@ async function boot() {
       save.discovered = Object.assign({ melee: 1, ranged: 0, mage: 0 }, data.discovered || {});
       save.defeated = data.defeated || {};
       save.tierSeen = data.tierSeen || {};
+      save.cozy = 1; // progress made with the cozy version (the older copy is kept once, see platform.js)
+      // Saves from before the fairness update keep everything; only the waiting enemy army is measured again (never bigger)
+      if (save.foe && !save.foe.v) save.foeOld = save.foe.level === save.level ? save.foe : null;
     }
     tick();
   });
@@ -2672,7 +2702,7 @@ async function boot() {
   await saveJob;
   if (save.lang) { setLang(save.lang); applyI18n(); } // the player's own choice beats the Playgama language
   // Monsters needed for the first screen
-  const firstModels = new Set();
+  const firstModels = new Set(menuCast(save, tierInfo).map((c) => c.model));
   for (const b of save.board) firstModels.add(tierInfo(b.type, b.tier).model);
   if (!save.guideSeen) for (const m of [tierInfo('melee', 1).model, tierInfo('melee', 2).model, tierInfo('melee', 1).model, tierInfo('ranged', 1).model]) firstModels.add(m); // quick-start pictures
   const L = currentArmy();
@@ -2683,6 +2713,9 @@ async function boot() {
   await Promise.all([arenaJob, ...modelJobs]);
   tick();
 
+  // The friends on the start screen
+  const cast = menuCast(save, tierInfo);
+  await buildMenu(scene, cast, (m) => loadModel(monsterPath(m)), cloneSkinned, camera.aspect).catch(() => {});
   // Place the saved army
   await Promise.all(save.board.map((b) => createUnit({ team: 'player', ...b })));
   renderer.compile(scene, camera);
@@ -2694,10 +2727,45 @@ async function boot() {
   platform.gameReady();
   updateSignIn();
   $('langName').textContent = NATIVE[currentLang()] || NATIVE.en;
-  if (!save.lang) await openLangPick(); // first start: choose a language (the Playgama one is already selected)
+  const audioJob = audio.load('music_prep', 'assets/audio/music_prep.mp3').then(() => setMusic());
+  await startScreen();
   await setupLevel();
+  audioJob.catch(() => {});
+  audio.load('music_battle', 'assets/audio/music_battle.mp3');
+}
 
-  // Daily gift
+// ============================================================ Start screen
+let menuDone = null;
+async function startScreen() {
+  state = 'menu';
+  document.documentElement.classList.add('in-menu');
+  for (const u of units) u.group.visible = false; // the army waits (hidden, so it stays saved)
+  for (const q of arena.children) if (q.userData.marker) q.visible = false;
+  updateLevelUI(); menuText();
+  const m = menuCamera(camera.aspect);
+  camZoom = { pos: m.pos, look: m.look, k: 1 };
+  $('menu').classList.remove('hidden');
+  dailyGift();
+  await new Promise((r) => { menuDone = r; });
+  // PLAY: the camera flies up to the board while your army drops in
+  $('menu').classList.add('out');
+  audio.play('fight', { volume: 0.7, vary: 0 });
+  setMusic();
+  tween(0.9, (k) => { if (camZoom) camZoom.k = 1 - easeOutCubic(k); }, () => { camZoom = null; });
+  await wait(0.25);
+  closeMenu(scene);
+  for (const q of arena.children) if (q.userData.marker) q.visible = true;
+  for (const u of units) { u.group.visible = true; popIn(u, 0.05); }
+  await wait(0.7);
+  $('menu').classList.add('hidden');
+  document.documentElement.classList.remove('in-menu');
+}
+function menuText() {
+  $('playSub').textContent = `${t('level')} ${save.level} \u00b7 ${THEMES[tIdx(save.level)].name}`;
+  $('menuLangName').textContent = NATIVE[currentLang()] || NATIVE.en;
+}
+
+function dailyGift() {
   if (save.lastDaily !== today()) {
     const y = new Date(); y.setDate(y.getDate() - 1);
     const yesterday = `${y.getFullYear()}-${y.getMonth() + 1}-${y.getDate()}`;
@@ -2710,9 +2778,6 @@ async function boot() {
       showScreen('daily', true);
     } else save.lastDaily = today();
   }
-  // Music after the game is playable
-  audio.load('music_prep', 'assets/audio/music_prep.mp3').then(() => setMusic());
-  audio.load('music_battle', 'assets/audio/music_battle.mp3');
 }
 
 if (platform.name === 'local') {
@@ -2743,7 +2808,7 @@ if (platform.name === 'local') {
       showScreen('win', false); showScreen('lose', false);
       return { level, count, won: en === 0 && pl > 0, time: t, playerLeft: pl, enemyLeft: en, you: armyPower(board.map((b) => ({ stats: unitStats(b.type, b.tier) }))), foe: armyPower(enemyUnits()) };
     },
-    camera, scene, renderer, expected,
+    camera, scene, renderer, expected, play: () => $('playBtn').click(),
     // Bot that plays like a sensible player (no ads): buys with all coins, merges pairs, fights.
     async autoplay(toLevel, opts = {}) {
       const log = [];

@@ -153,6 +153,7 @@ const S = {
   no_ad: ["NO AD RIGHT NOW", "NO HAY ANUNCIO AHORA", "GERADE KEINE WERBUNG", "PAS DE PUB POUR L'INSTANT", "NESSUNA PUBBLICITÀ ORA", "SEM ANÚNCIO AGORA", "ŞU AN REKLAM YOK", "BRAK REKLAMY", "IKLAN BELUM ADA"],
   free_help: ["A FRIEND CAME TO HELP!", "¡UN AMIGO VIENE A AYUDAR!", "EIN FREUND HILFT DIR!", "UN AMI VIENT T'AIDER !", "UN AMICO VIENE AD AIUTARTI!", "UM AMIGO VEIO AJUDAR!", "BİR ARKADAŞ YARDIMA GELDİ!", "PRZYJACIEL PRZYSZEDŁ Z POMOCĄ!", "TEMAN DATANG MEMBANTU!"],
   free_gift: ["GIFT: A NEW FRIEND!", "REGALO: ¡UN NUEVO AMIGO!", "GESCHENK: EIN NEUER FREUND!", "CADEAU : UN NOUVEL AMI !", "REGALO: UN NUOVO AMICO!", "PRESENTE: UM NOVO AMIGO!", "HEDİYE: YENİ BİR ARKADAŞ!", "PREZENT: NOWY PRZYJACIEL!", "HADIAH: TEMAN BARU!"],
+  play: ["PLAY", "JUGAR", "SPIELEN", "JOUER", "GIOCA", "JOGAR", "OYNA", "GRAJ", "MAIN"],
   board_full_bonus: ["BOARD FULL: BONUS COINS!", "¡TABLERO LLENO: MONEDAS EXTRA!", "FELD VOLL: BONUSMÜNZEN!", "PLATEAU PLEIN : PIÈCES BONUS !", "CAMPO PIENO: MONETE BONUS!", "TABULEIRO CHEIO: MOEDAS BÔNUS!", "ALAN DOLU: BONUS ALTIN!", "PLANSZA PEŁNA: BONUSOWE MONETY!", "PAPAN PENUH: KOIN BONUS!"],
   double_treasure_b: ["DOUBLE TREASURE!", "¡TESORO DOBLE!", "DOPPELTER SCHATZ!", "TRÉSOR DOUBLE !", "TESORO DOPPIO!", "TESOURO EM DOBRO!", "ÇİFT HAZİNE!", "PODWÓJNY SKARB!", "HARTA GANDA!"],
   signed_in: ["SIGNED IN!", "¡SESIÓN INICIADA!", "ANGEMELDET!", "CONNECTÉ !", "ACCESSO EFFETTUATO!", "CONECTADO!", "GİRİŞ YAPILDI!", "ZALOGOWANO!", "BERHASIL MASUK!"],
@@ -227,7 +228,7 @@ export const ROWS = S;
 
 // ---------------------------------------------------------------- Auto-fit
 // If a translated label is wider than its box, shrink its font (down to half size) until it fits.
-const FIT = '.ribbon, .btn, .buy-name, .fight-btn, .free-txt, .banner, .chest-hint, .book-tabs button, .signin-btn span, .level-title, .power-side small, .sell-bin, .arena-intro small, .arena-intro b, .boss-name, .new-name, .e-name, .daily-day, .g-mon span, .g-mon small, .g-elem, .g-tip, .best-sec, .legend-title';
+const FIT = '.ribbon, .btn, .buy-name, .fight-btn, .free-txt, .banner, .chest-hint, .book-tabs button, .signin-btn span, .level-title, .power-side small, .sell-bin, .arena-intro small, .arena-intro b, .boss-name, .new-name, .e-name, .daily-day, .g-mon span, .g-mon small, .g-elem, .g-tip, .best-sec, .legend-title, .play-btn b, .play-btn small, .m-btn span';
 const overflows = (el) => el.scrollWidth > el.clientWidth + 1;
 function fitOne(el) {
   if (!el.clientWidth) return; // hidden right now: fitted when it shows

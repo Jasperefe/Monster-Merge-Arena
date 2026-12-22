@@ -9,7 +9,9 @@
 
 <script>window.PLATFORM = "local";</script>
 <script>window.PLATFORM = window.PLATFORM || 'local';</script>
-<link rel="stylesheet" href="css/style.css?v=20261222121254">
+<link rel="preload" href="assets/fonts/baloo2.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/style.css?v=20261222124540">
+<link rel="stylesheet" href="css/ui.css?v=20261222124540">
 </head>
 <body>
 <canvas id="game"></canvas>
@@ -17,9 +19,32 @@
 
 <!-- Loading -->
 <div id="loading" class="screen show">
-  <div class="logo"><span>MONSTER</span><b>MERGE ARENA</b></div>
+  <svg class="logo-svg" viewBox="0 -20 440 215" role="img" aria-label="Monster Merge Arena"><defs><path id="la1" d="M40 96 Q220 14 400 96"/><path id="la2" d="M14 172 Q220 112 426 172"/><linearGradient id="la3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#d9f0ff"/></linearGradient><linearGradient id="la4" x1="0" y1="0" x2="0" y2="1"><stop offset=".1" stop-color="#ffec8c"/><stop offset="1" stop-color="#ffae2b"/></linearGradient></defs>
+    <g stroke="#6b3d2e" stroke-width="22"><text font-size="70" textLength="330" lengthAdjust="spacingAndGlyphs"><textPath href="#la1" startOffset="50%">MONSTER</textPath></text><text font-size="68" textLength="404" lengthAdjust="spacingAndGlyphs"><textPath href="#la2" startOffset="50%">MERGE ARENA</textPath></text></g>
+    <text font-size="70" textLength="330" lengthAdjust="spacingAndGlyphs" fill="#8d68e2" stroke="#8d68e2" stroke-width="9"><textPath href="#la1" startOffset="50%">MONSTER</textPath></text><text font-size="70" textLength="330" lengthAdjust="spacingAndGlyphs" fill="#fff" ><textPath href="#la1" startOffset="50%">MONSTER</textPath></text>
+    <text font-size="68" textLength="404" lengthAdjust="spacingAndGlyphs" fill="#e2554f" stroke="#e2554f" stroke-width="9"><textPath href="#la2" startOffset="50%">MERGE ARENA</textPath></text><text font-size="68" textLength="404" lengthAdjust="spacingAndGlyphs" fill="#ffd545"><textPath href="#la2" startOffset="50%">MERGE ARENA</textPath></text>
+    <g fill="#ffd545" stroke="#6b3d2e" stroke-width="5" stroke-linejoin="round"><path transform="translate(0 -24)" d="M220 2l7 14 16 2-12 11 3 16-14-8-14 8 3-16-12-11 16-2z"/></g></svg>
+  <img class="load-friends" src="assets/ui/friends.webp" alt="" width="1000" height="374">
   <div class="bar"><i id="loadBar"></i></div>
   <div class="load-tip" data-i18n="load_tip">Merge two of the same monster to evolve it!</div>
+</div>
+
+<!-- Start screen -->
+<div id="menu" class="hidden">
+  <svg class="logo-svg" viewBox="0 -20 440 215" role="img" aria-label="Monster Merge Arena"><defs><path id="lb1" d="M40 96 Q220 14 400 96"/><path id="lb2" d="M14 172 Q220 112 426 172"/><linearGradient id="lb3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#d9f0ff"/></linearGradient><linearGradient id="lb4" x1="0" y1="0" x2="0" y2="1"><stop offset=".1" stop-color="#ffec8c"/><stop offset="1" stop-color="#ffae2b"/></linearGradient></defs>
+    <g stroke="#6b3d2e" stroke-width="22"><text font-size="70" textLength="330" lengthAdjust="spacingAndGlyphs"><textPath href="#lb1" startOffset="50%">MONSTER</textPath></text><text font-size="68" textLength="404" lengthAdjust="spacingAndGlyphs"><textPath href="#lb2" startOffset="50%">MERGE ARENA</textPath></text></g>
+    <text font-size="70" textLength="330" lengthAdjust="spacingAndGlyphs" fill="#8d68e2" stroke="#8d68e2" stroke-width="9"><textPath href="#lb1" startOffset="50%">MONSTER</textPath></text><text font-size="70" textLength="330" lengthAdjust="spacingAndGlyphs" fill="#fff" ><textPath href="#lb1" startOffset="50%">MONSTER</textPath></text>
+    <text font-size="68" textLength="404" lengthAdjust="spacingAndGlyphs" fill="#e2554f" stroke="#e2554f" stroke-width="9"><textPath href="#lb2" startOffset="50%">MERGE ARENA</textPath></text><text font-size="68" textLength="404" lengthAdjust="spacingAndGlyphs" fill="#ffd545"><textPath href="#lb2" startOffset="50%">MERGE ARENA</textPath></text>
+    <g fill="#ffd545" stroke="#6b3d2e" stroke-width="5" stroke-linejoin="round"><path transform="translate(0 -24)" d="M220 2l7 14 16 2-12 11 3 16-14-8-14 8 3-16-12-11 16-2z"/></g></svg>
+  <div class="m-foot">
+    <button id="playBtn" class="play-btn"><b data-i18n="play">PLAY</b><small id="playSub"></small></button>
+    <div class="m-row">
+      <button id="menuBook" class="m-btn"><i data-ico="book"></i><span data-i18n="monster_book">MONSTER BOOK</span></button>
+      <button id="menuGuide" class="m-btn"><i data-ico="question"></i><span data-i18n="how_to_play">HOW TO PLAY</span></button>
+      <button id="menuLang" class="m-btn"><i data-ico="globe"></i><span id="menuLangName">English</span></button>
+    </div>
+    <p class="m-by"><span data-i18n="game_by">Game by</span> Esire Omoefe</p>
+  </div>
 </div>
 
 <!-- Top bar -->
@@ -50,16 +75,19 @@
 <div id="bottom" class="hidden">
   <button id="freeBtn" class="free-btn hidden"><span class="free-ico"><i data-ico="gift"></i></span><span class="free-txt"><span data-i18n-html="free_mon">FREE<br>MONSTER</span><span class="ad-tag">AD</span></span></button>
   <button id="buyMage" class="buy-btn mage hidden">
+    <img class="buy-face" id="faceMage" alt="">
     <span class="buy-ico"><i data-ico="wand"></i></span><span class="buy-name" data-i18n="mage">MAGE</span>
     <span class="buy-price"><span class="coin-icon"></span><span id="priceMage">6</span></span>
   </button>
   <div class="bottom-row">
     <button id="buyMelee" class="buy-btn melee">
+      <img class="buy-face" id="faceMelee" alt="">
       <span class="buy-ico"><i data-ico="sword"></i></span><span class="buy-name" data-i18n="brawler">BRAWLER</span>
       <span class="buy-price"><span class="coin-icon"></span><span id="priceMelee">6</span></span>
     </button>
     <button id="fightBtn" class="fight-btn" data-i18n="fight">FIGHT!</button>
     <button id="buyRanged" class="buy-btn ranged">
+      <img class="buy-face" id="faceRanged" alt="">
       <span class="buy-ico"><i data-ico="wing"></i></span><span class="buy-name" data-i18n="flyer">FLYER</span>
       <span class="buy-price"><span class="coin-icon"></span><span id="priceRanged">6</span></span>
     </button>
@@ -77,6 +105,7 @@
 <div id="win" class="screen">
   <div class="panel">
     <div class="ribbon gold" data-i18n="victory">VICTORY!</div>
+    <img class="end-hero" id="winHero" alt="">
     <div class="stars"><span><i data-ico="star"></i></span><span><i data-ico="star"></i></span><span><i data-ico="star"></i></span></div>
     <div class="reward"><span class="coin-icon big"></span><span id="winCoins">0</span></div>
     <button id="tripleBtn" class="btn green hidden"><span class="ad-tag">AD</span> <span data-i18n="claim3">CLAIM x3</span></button>
@@ -110,6 +139,7 @@
 <div id="lose" class="screen">
   <div class="panel">
     <div class="ribbon red" data-i18n="defeat">DEFEAT</div>
+    <img class="end-hero" id="loseHero" alt="">
     <p class="lose-tip" id="loseTip" data-i18n="lose_default">Merge more monsters to get stronger!</p>
     <div class="reward"><span class="coin-icon big"></span><span id="loseCoins">0</span></div>
     <button id="bonusBtn" class="btn green hidden"><span class="ad-tag">AD</span> <span data-i18n="retry_bonus">RETRY + BONUS MONSTER</span></button>
@@ -238,6 +268,7 @@
       <p><b><span data-i18n="sfx">Sound effects</span>: Impact Sounds, RPG Audio, Interface Sounds</b><br>Kenney &middot; www.kenney.nl &middot; CC0</p>
       <p><b><span data-i18n="music">Music</span>: "JRPG Epic Rock Battle Theme #1"</b><br>HydroGene &middot; OpenGameArt.org &middot; CC0</p>
       <p><b><span data-i18n="music">Music</span>: "RPG Battle Loop"</b><br>iamoneabe &middot; OpenGameArt.org &middot; CC0</p>
+      <p><b>Baloo 2</b><br>Ek Type &middot; SIL Open Font License 1.1</p>
       <p><b data-i18n="cr_engine">Engine</b><br>three.js &middot; MIT License</p>
     </div>
     <button id="creditsClose" class="btn blue" data-i18n="back">BACK</button>
@@ -247,6 +278,6 @@
 <script type="importmap">
 { "imports": { "three": "./lib/three/three.module.js", "three/addons/": "./lib/three/addons/" } }
 </script>
-<script type="module" src="js/main.js?v=20261222121254"></script>
+<script type="module" src="js/main.js?v=20261222124540"></script>
 </body>
 </html>

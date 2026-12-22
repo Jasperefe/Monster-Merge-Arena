@@ -1,6 +1,6 @@
 // The arenas. Every arena is its own place: own ground shape, own painted floor, own scenery (small files made in the workshop).
 import * as THREE from 'three';
-import { BodyMat } from './cozy-core.js?v=20261222121254';
+import { BodyMat } from './cozy-core.js?v=20261222124540';
 
 const TAU = Math.PI * 2;
 const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
