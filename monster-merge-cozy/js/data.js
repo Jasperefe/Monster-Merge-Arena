@@ -1,4 +1,4 @@
-import { t } from './i18n.js?v=20261222181347';
+import { t } from './i18n.js?v=20261222190552';
 // Game data: monster lines, enemy roster, unit stats, economy and level generation.
 
 // ---------------------------------------------------------------- Player merge lines

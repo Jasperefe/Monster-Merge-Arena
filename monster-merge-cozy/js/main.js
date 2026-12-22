@@ -5,21 +5,21 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { platform, hooks, detectLanguage } from './platform.js?v=20261222181347';
-import { t, t as tr, setLang, applyI18n, startAutoFit, LANGS, NATIVE } from './i18n.js?v=20261222181347';
-import { AudioManager } from './audio.js?v=20261222181347';
+import { platform, hooks, detectLanguage } from './platform.js?v=20261222190552';
+import { t, t as tr, setLang, applyI18n, startAutoFit, LANGS, NATIVE } from './i18n.js?v=20261222190552';
+import { AudioManager } from './audio.js?v=20261222190552';
 import {
   LINES, MAX_TIER, AURA_COLORS, tierInfo, enemyModel, unitStats, unitHeight,
   buyPrice, winCoins, START_COINS, buildLevel, bossStats, expected, sellValue,
   ELEMENTS, ARENAS, arenaIndex, arenaTwist, unitValue, coinUnits, enemyBudget, freeHelp, mercy,
   LINE_KEYS, MAGE_UNLOCK, TIER_TITLES, TIER_UNLOCK, tierCap, ENEMIES,
   ELEMENT_KEYS, HELL_FROM, FINAL_LEVEL, GUARD_MODEL, ETERNUS, FINAL_RATIO,
-} from './data.js?v=20261222181347';
-import { showWorld, loadWorld, updateWorld } from './worlds.js?v=20261222181347';
-import { menuCamera, menuCast, buildMenu, updateMenu, pokeMenu, closeMenu } from './menu.js?v=20261222181347';
-import { loadCozy, cozyFlying } from './cozy.js?v=20261222181347';
-import { icon, applyIcons } from './icons.js?v=20261222181347';
-import { THEMES, themeIndex, VOID_THEME, isProp, buildProp, ambientParticles, animatedUniforms, lavaMaterial, glowTexture } from './themes.js?v=20261222181347';
+} from './data.js?v=20261222190552';
+import { showWorld, loadWorld, updateWorld } from './worlds.js?v=20261222190552';
+import { menuCamera, menuCast, buildMenu, updateMenu, pokeMenu, closeMenu } from './menu.js?v=20261222190552';
+import { loadCozy, cozyFlying } from './cozy.js?v=20261222190552';
+import { icon, applyIcons } from './icons.js?v=20261222190552';
+import { THEMES, themeIndex, VOID_THEME, isProp, buildProp, ambientParticles, animatedUniforms, lavaMaterial, glowTexture } from './themes.js?v=20261222190552';
 
 // ============================================================ Helpers
 const $ = (id) => document.getElementById(id);
@@ -270,6 +270,32 @@ const cellMarkers = { player: [], enemy: [] };
 const clouds = [];
 const tileMaterials = [];
 
+// The squares of the board (every arena)
+function buildMarkers() {
+  // Cell markers: rounded squares on each grid cell
+  const markerGeo = new THREE.PlaneGeometry(TILE * 0.88, TILE * 0.88);
+  markerGeo.rotateX(-Math.PI / 2);
+  for (const team of ['player', 'enemy']) {
+    for (let row = 0; row < (team === 'player' ? ROWS : ENEMY_ROWS); row++) {
+      for (let col = 0; col < COLS; col++) {
+        const mat = new THREE.MeshBasicMaterial({
+          color: team === 'player' ? 0x4fb8ff : 0xff6b6b, transparent: true, opacity: team === 'player' ? 0.22 : 0.16,
+          depthWrite: false, map: markerTexture,
+        });
+        const m = new THREE.Mesh(markerGeo, mat);
+        m.position.copy(cellPos(team, row, col));
+        m.position.y = 0.02;
+        m.renderOrder = 1; m.userData.marker = true;
+        arena.add(m);
+        cellMarkers[team].push({ row, col, mesh: m });
+      }
+    }
+  }
+}
+
+// The old floating island: only the Void Throne (level 150) still uses it, so its files load only there
+let oldIsland = null;
+function needOldIsland() { if (!oldIsland) { oldIsland = buildArena(); oldIsland.catch(() => { oldIsland = null; }); } return oldIsland; }
 async function buildArena() {
   const cube = await loadModel(envPath('pf_Cube_Grass_Center'));
   // Prepare two tints for a checkerboard look
@@ -316,26 +342,6 @@ async function buildArena() {
   rock.rotation.x = Math.PI;
   rock.position.set(-rockT.center.x * rs, -3.6, -rockT.center.z * rs * 2.0 + 0.5);
   arena.add(rock);
-
-  // Cell markers: rounded squares on each grid cell
-  const markerGeo = new THREE.PlaneGeometry(TILE * 0.88, TILE * 0.88);
-  markerGeo.rotateX(-Math.PI / 2);
-  for (const team of ['player', 'enemy']) {
-    for (let row = 0; row < (team === 'player' ? ROWS : ENEMY_ROWS); row++) {
-      for (let col = 0; col < COLS; col++) {
-        const mat = new THREE.MeshBasicMaterial({
-          color: team === 'player' ? 0x4fb8ff : 0xff6b6b, transparent: true, opacity: team === 'player' ? 0.22 : 0.16,
-          depthWrite: false, map: markerTexture,
-        });
-        const m = new THREE.Mesh(markerGeo, mat);
-        m.position.copy(cellPos(team, row, col));
-        m.position.y = 0.02;
-        m.renderOrder = 1; m.userData.marker = true;
-        arena.add(m);
-        cellMarkers[team].push({ row, col, mesh: m });
-      }
-    }
-  }
 
   // Enemy castle on its own floating island behind the arena
   const castleIsland = new THREE.Group();
@@ -445,6 +451,7 @@ async function applyTheme(i) {
   if (i === themeNow) return;
   themeNow = i;
   const th = THEMES[i];
+  if (!th.world) { await needOldIsland(); if (themeNow !== i) return; }
   if (!(await showWorld(scene, th.world || null, () => themeNow === i))) return;
   const old = !th.world; // arenas that still use the old floating island
   envRoot.visible = old; decorGroup.visible = old;
@@ -993,8 +1000,11 @@ async function setupLevel() {
     const fl = $('flash');
     fl.classList.remove('go'); void fl.offsetWidth; fl.classList.add('go');
     await new Promise((r) => setTimeout(r, 180));
-    await applyTheme(ti);
+    // If the arena file can't load (bad internet) the fight goes on in the arena before it, and we try again next level
+    await applyTheme(ti).catch(() => { themeNow = -1; });
   }
+  // Boss level: fetch the next arena now, so the change after the win is instant
+  if (save.level % 10 === 0) { const nx = THEMES[tIdx(save.level + 1)].world; if (nx) loadWorld(nx).catch(() => {}); }
   if (L.final) preloadFinal();
   const jobs = L.units.map((e) => createUnit({ team: 'enemy', ...e }));
   let boss = null;
@@ -2762,7 +2772,7 @@ async function boot() {
   });
   // Faster start: the board shows as soon as the arena and first monsters are ready;
   // trees, props and sound effects keep loading in the background
-  const arenaJob = saveJob.then(() => buildArena()).then(() => { applyTheme(tIdx(save.level)).catch(() => {}); }).then(tick);
+  const arenaJob = saveJob.then(() => { buildMarkers(); return applyTheme(tIdx(save.level)).catch(() => {}); }).then(tick);
   await saveJob;
   if (save.lang) { setLang(save.lang); applyI18n(); } // the player's own choice beats the Playgama language
   // Monsters needed for the first screen

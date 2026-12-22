@@ -2,8 +2,8 @@
 // The arena changes every 10 levels and cycles after the last theme.
 
 import * as THREE from 'three';
-import { t } from './i18n.js?v=20261222181347';
-import { buildPumpkinHead, snowmanProp } from './creatures.js?v=20261222181347';
+import { t } from './i18n.js?v=20261222190552';
+import { buildPumpkinHead, snowmanProp } from './creatures.js?v=20261222190552';
 
 const TAU = Math.PI * 2;
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -68,12 +68,12 @@ export const THEMES = [
     ],
   },
   {
-    id: 'lava', name: 'MAGMA CORE',
-    sky: [0x1e0808, 0x7a2410, 0xff8a3a], stars: 0, fog: 0x5a2010,
-    hemi: [0xffd2b0, 0x5a2414, 1.35], sun: [0xffb47a, 2.7], exposure: 1.08,
+    id: 'lava', world: 'volcano', name: 'MAGMA CORE',
+    sky: [0x9a6cc0, 0xffb296, 0xffe2b4], stars: 0, fog: 0xe89a74,
+    hemi: [0xffe2d0, 0xc05a30, 1.6], sun: [0xffd0a0, 2.6], exposure: 1.05,
     cloud: 0x5a4846,
     recolor: { Green_Light: 0x5a4846, Dirt_1: 0x2e2224, Rock: 0x3a2c2a, Green: 0x3a2a26, Leaves_Pine: 0x4a3430, Bark_DeadTree: 0x6a5048, Bark_NormalTree: 0x5a4038 },
-    particles: 'embers', lavaSea: true,
+    particles: 'embers',
     decor: [
       ['n_DeadTree_1', 4.6, -6.6, -8.8], ['n_DeadTree_3', 4.2, 6.5, -8.8], ['@volcano', 3.4, -7.0, -4.4], ['n_DeadTree_1', 4.0, 6.9, -4.6],
       ['@volcano', 2.8, -6.9, 7.0], ['n_DeadTree_3', 3.6, 6.8, 7.4],
@@ -85,9 +85,9 @@ export const THEMES = [
     ],
   },
   {
-    id: 'night', name: 'HAUNTED HOLLOW',
-    sky: [0x10103a, 0x3a3088, 0x7a58b0], stars: 1, moon: 0xfff4d6, fog: 0x3c3478,
-    hemi: [0xc0c0ff, 0x4a4070, 1.9], sun: [0xd8e0ff, 2.7], exposure: 1.2,
+    id: 'night', world: 'grave', name: 'HAUNTED HOLLOW',
+    sky: [0x3c3aa8, 0x8c7ce4, 0xd8b8f4], stars: 1, fog: 0x8a78c8,
+    hemi: [0xd0ccff, 0x5a5088, 1.9], sun: [0xdfe4ff, 2.4], exposure: 1.1,
     cloud: 0x6a6a9c,
     recolor: { Green_Light: 0x5a8a5a, Dirt_1: 0x4a3c5c, Rock: 0x4a3e5c, Green: 0x2a4a48, Leaves_Pine: 0x2c4a4a, Leaves_TwistedTree: 0x6a4a8a, Bark_DeadTree: 0x8a8098 },
     particles: 'fireflies',
@@ -102,9 +102,9 @@ export const THEMES = [
     ],
   },
   {
-    id: 'cosmos', name: 'CRYSTAL COSMOS',
-    sky: [0x160842, 0x4a2290, 0xc86ad0], stars: 1, moon: 0xffc8f0, fog: 0x4a2a80,
-    hemi: [0xe0c8ff, 0x4a2a7a, 1.55], sun: [0xffe0ff, 2.5], exposure: 1.1,
+    id: 'cosmos', world: 'sky', name: 'CRYSTAL COSMOS',
+    sky: [0x90a8ff, 0xe4ccff, 0xffe6f2], stars: 0, fog: 0xf0d4f6,
+    hemi: [0xf4ecff, 0xc0a0e0, 1.6], sun: [0xfff0e0, 2.4], exposure: 1.0,
     cloud: 0xd8a8ff,
     recolor: { Green_Light: 0x9a86e0, Dirt_1: 0x4c3a8c, Rock: 0x5a4a9e, Green: 0xc04ad8, Leaves_Pine: 0x8a5ad8 },
     particles: 'sparkles',
