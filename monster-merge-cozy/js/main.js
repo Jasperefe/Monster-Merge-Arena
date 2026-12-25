@@ -3,21 +3,21 @@
 
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { platform, hooks, detectLanguage } from './platform.js?v=20261222204852';
-import { t, t as tr, setLang, applyI18n, startAutoFit, LANGS, NATIVE } from './i18n.js?v=20261222204852';
-import { AudioManager } from './audio.js?v=20261222204852';
+import { platform, hooks, detectLanguage } from './platform.js?v=20261225101327';
+import { t, t as tr, setLang, applyI18n, startAutoFit, LANGS, NATIVE } from './i18n.js?v=20261225101327';
+import { AudioManager } from './audio.js?v=20261225101327';
 import {
   LINES, MAX_TIER, AURA_COLORS, tierInfo, enemyModel, unitStats, unitHeight,
   buyPrice, winCoins, START_COINS, buildLevel, bossStats, expected, sellValue,
   ELEMENTS, ARENAS, arenaIndex, arenaTwist, unitValue, coinUnits, enemyBudget, freeHelp, mercy,
   LINE_KEYS, MAGE_UNLOCK, TIER_TITLES, TIER_UNLOCK, tierCap, ENEMIES,
   ELEMENT_KEYS, HELL_FROM, FINAL_LEVEL, GUARD_MODEL, ETERNUS, FINAL_RATIO,
-} from './data.js?v=20261222204852';
-import { showWorld, loadWorld, updateWorld } from './worlds.js?v=20261222204852';
-import { menuCamera, menuCast, buildMenu, updateMenu, pokeMenu, closeMenu } from './menu.js?v=20261222204852';
-import { loadCozy, cozyFlying } from './cozy.js?v=20261222204852';
-import { icon, applyIcons } from './icons.js?v=20261222204852';
-import { THEMES, themeIndex, VOID_THEME, ambientParticles, glowTexture } from './themes.js?v=20261222204852';
+} from './data.js?v=20261225101327';
+import { showWorld, loadWorld, updateWorld } from './worlds.js?v=20261225101327';
+import { menuCamera, menuCast, buildMenu, updateMenu, pokeMenu, closeMenu } from './menu.js?v=20261225101327';
+import { loadCozy, cozyFlying } from './cozy.js?v=20261225101327';
+import { icon, applyIcons } from './icons.js?v=20261225101327';
+import { THEMES, themeIndex, VOID_THEME, ambientParticles, glowTexture } from './themes.js?v=20261225101327';
 
 // ============================================================ Helpers
 const $ = (id) => document.getElementById(id);
@@ -172,12 +172,16 @@ function resize() {
   const dir = new THREE.Vector3(0, 0.82, 0.57).normalize();
   const corners = [];
   for (const x of [-5.2 * K, 5.2 * K]) for (const z of [-8 * K, 8 * K]) for (const y of [0, 2]) corners.push(new THREE.Vector3(x, y, z));
-  // Short landscape phones: buttons move to the sides, so the board gets the middle
-  const shortLand = h < 520 && w > h * 1.3;
+  // Landscape phones and small computer windows: buttons move to the sides, so the board gets the middle
+  const shortLand = h < 620 && w > h * 1.3;
   document.documentElement.classList.toggle('short-land', shortLand);
   const xLimit = shortLand ? 0.62 : 0.96;
   const topLimit = shortLand ? 0.5 : camera.aspect < 0.8 ? 0.6 : 0.66;
-  const bottomLimit = shortLand ? -0.93 : camera.aspect < 0.8 ? -0.5 : -0.52;
+  // The board must end above the buttons (they have a fixed size, so small screens need more room)
+  const tall = camera.aspect < 0.8;
+  const buttons = tall ? (h >= 540 ? 218 : 166) : 180;
+  const bottomLimit = shortLand ? -0.93 : Math.max(tall ? -0.5 : -0.52, Math.min(-0.05, -(1 - 2 * buttons / h)));
+  const lifted = !shortLand && bottomLimit > (tall ? -0.5 : -0.52);
   // Closest camera that fits the field inside the free screen area.
   // In short landscape the aim point may slide along the board to use the space best.
   const fits = (target, d) => {
@@ -191,7 +195,7 @@ function resize() {
     return true;
   };
   let best = null;
-  for (const dz of shortLand ? [-3, -2.5, -2, -1.5, -1, -0.5, 0, 0.5] : [0]) {
+  for (const dz of shortLand ? [-3, -2.5, -2, -1.5, -1, -0.5, 0, 0.5] : lifted ? [0, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6] : [0]) {
     const target = camTarget.clone(); target.z += dz;
     let d = 10;
     while (d < 120 && !fits(target, d)) d += 0.5;
@@ -1287,8 +1291,13 @@ canvas.addEventListener('pointerup', endDrag);
 canvas.addEventListener('pointercancel', endDrag);
 
 function overBin(e) {
+  // A board square always wins: a monster held over the board can never be sold by accident
+  if (groundPoint(e, tmp2)) {
+    tmp2.z += 0.6; // same offset as the dragged monster
+    if (posToCell(tmp2)) return false;
+  }
   const r = $('sellBin').getBoundingClientRect();
-  const pad = 30;
+  const pad = document.documentElement.classList.contains('short-land') ? 14 : 30;
   return e.clientX > r.left - pad && e.clientX < r.right + pad && e.clientY > r.top - pad && e.clientY < r.bottom + pad;
 }
 
